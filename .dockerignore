@@ -1,0 +1,37 @@
+# Dependencies and virtual environments
+node_modules
+**/node_modules
+frontend/node_modules
+frontend/dist
+.venv
+**/.venv
+backend/.venv
+venv
+**/venv
+
+# Python caches and test artifacts
+__pycache__
+**/__pycache__
+*.pyc
+**/*.pyc
+*.pyo
+**/*.pyo
+.pytest_cache
+**/.pytest_cache
+.coverage
+htmlcov
+
+# Version control, CI, infrastructure, and tooling
+.git
+.gitignore
+infrastructure
+.github
+.playwright-cli
+playwright-report
+test-results
+
+# Documentation and local env files
+*.md
+**/*.md
+.env
+.env.*

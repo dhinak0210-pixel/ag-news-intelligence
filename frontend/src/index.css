@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Georgia", "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+}
+
+:root {
+  color-scheme: light dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  text-align: start;
+}
+
+/* Visually hidden utility keeping content accessible to screen readers */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Skip link becomes visible cleanly when focused via keyboard */
+.skip-link {
+  position: absolute;
+  inset-inline-start: -9999px;
+  inset-block-start: 0.75rem;
+  z-index: 50;
+  padding: 0.625rem 1rem;
+  border-radius: 0.375rem;
+  font-weight: 600;
+  font-size: 0.875rem;
+  background: #111827;
+  color: #ffffff;
+}
+
+.skip-link:focus {
+  inset-inline-start: 1rem;
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.dark .skip-link {
+  background: #f9fafb;
+  color: #111827;
+}
+
+/* Motion-safe compositor-thread transitions and spinner */
+@keyframes ag-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinner-icon {
+  display: inline-block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner-icon {
+    animation: ag-spin 0.8s linear infinite;
+  }
+
+  .prob-bar-fill {
+    transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.prob-bar-fill {
+  transform-origin: left center;
+}
+
+/* Ensure bar fills and boundaries remain visible in Windows Forced Colors Mode */
+@media (forced-colors: active) {
+  .prob-bar-track {
+    border: 1px solid CanvasText;
+  }
+
+  .prob-bar-fill {
+    background-color: Highlight !important;
+  }
+}

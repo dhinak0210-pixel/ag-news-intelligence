@@ -1,0 +1,57 @@
+{
+  "model_version": "1.0.0",
+  "model_type": "TfidfVectorizer + LogisticRegression",
+  "dataset": "ag_news",
+  "train_samples": 120000,
+  "test_samples": 7600,
+  "classes": [
+    "World",
+    "Sports",
+    "Business",
+    "Sci/Tech"
+  ],
+  "label_mapping": {
+    "1": "World",
+    "2": "Sports",
+    "3": "Business",
+    "4": "Sci/Tech"
+  },
+  "metrics": {
+    "accuracy": 0.913289,
+    "macro_precision": 0.913202,
+    "macro_recall": 0.913289,
+    "macro_f1": 0.913144,
+    "confusion_matrix": [
+      [
+        1719,
+        57,
+        78,
+        46
+      ],
+      [
+        23,
+        1855,
+        10,
+        12
+      ],
+      [
+        56,
+        17,
+        1665,
+        162
+      ],
+      [
+        46,
+        20,
+        132,
+        1702
+      ]
+    ]
+  },
+  "artifact_sizes_bytes": {
+    "vectorizer.joblib": 171991,
+    "model.joblib": 224421,
+    "total_bytes": 396412
+  },
+  "trained_at": "2026-12-04T12:31:06Z"
+}
