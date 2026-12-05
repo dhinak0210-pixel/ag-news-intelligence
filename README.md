@@ -2,9 +2,13 @@
 
 Production-ready, lightweight news headline classifier categorizing headlines across **World**, **Sports**, **Business**, and **Sci/Tech** using a `float32` TF-IDF + Logistic Regression model served by FastAPI alongside a React + Tailwind CSS editorial dashboard in a single Docker container.
 
+- **Live App (Render Free Tier):** https://ag-news-intelligence.onrender.com *(first request after 15 minutes of inactivity may take ~45–60s to cold-start)*
+- **Live Health Check:** https://ag-news-intelligence.onrender.com/api/health
+- **Full ML Experiments & Report:** [`reports/MODEL_REPORT.md`](reports/MODEL_REPORT.md) · [`notebooks/ag_news_experiments.ipynb`](notebooks/ag_news_experiments.ipynb)
+
 ---
 
-## Architecture Overview
+## Live Demo & Architecture Overview
 
 ```mermaid
 flowchart LR
