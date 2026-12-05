@@ -21,11 +21,14 @@ __pycache__
 .coverage
 htmlcov
 
-# Version control, CI, infrastructure, and tooling
+# Version control, CI, infrastructure, experiments, and tooling
 .git
 .gitignore
 infrastructure
 .github
+experiments
+notebooks
+reports
 .playwright-cli
 playwright-report
 test-results

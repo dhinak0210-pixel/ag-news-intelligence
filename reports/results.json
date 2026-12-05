@@ -1,0 +1,1412 @@
+{
+  "metadata": {
+    "generated_at": "2026-12-05T04:12:17Z",
+    "total_runtime_s": 2261.99,
+    "torch_version": "2.14.1+cpu",
+    "torch_num_threads": 6,
+    "random_seed": 42,
+    "device": "cpu",
+    "batch_size": 256,
+    "neural_lr": 0.002
+  },
+  "dataset_stats": {
+    "train_split_size": 108000,
+    "val_split_size": 12000,
+    "full_train_size": 120000,
+    "test_size": 7600,
+    "classes": [
+      "World",
+      "Sports",
+      "Business",
+      "Sci/Tech"
+    ],
+    "label_mapping": {
+      "1": "World",
+      "2": "Sports",
+      "3": "Business",
+      "4": "Sci/Tech"
+    },
+    "class_counts": {
+      "train_108k": {
+        "World": 27000,
+        "Sports": 27000,
+        "Business": 27000,
+        "Sci/Tech": 27000
+      },
+      "val_12k": {
+        "World": 3000,
+        "Sports": 3000,
+        "Business": 3000,
+        "Sci/Tech": 3000
+      },
+      "test_7600": {
+        "World": 1900,
+        "Sports": 1900,
+        "Business": 1900,
+        "Sci/Tech": 1900
+      }
+    },
+    "token_length_stats": {
+      "train_108k": {
+        "count": 108000,
+        "empty_count": 0,
+        "mean": 38.6255,
+        "std": 10.3503,
+        "min": 7,
+        "median": 38.0,
+        "p90": 49.0,
+        "p95": 54.0,
+        "p99": 72.0,
+        "max": 175
+      },
+      "val_12k": {
+        "count": 12000,
+        "empty_count": 0,
+        "mean": 38.5575,
+        "std": 10.1065,
+        "min": 7,
+        "median": 38.0,
+        "p90": 49.0,
+        "p95": 54.0,
+        "p99": 72.0,
+        "max": 181
+      },
+      "full_train_120k": {
+        "count": 120000,
+        "empty_count": 0,
+        "mean": 38.6187,
+        "std": 10.3262,
+        "min": 7,
+        "median": 38.0,
+        "p90": 49.0,
+        "p95": 54.0,
+        "p99": 72.0,
+        "max": 181
+      },
+      "test_7600": {
+        "count": 7600,
+        "empty_count": 0,
+        "mean": 38.4872,
+        "std": 10.396,
+        "min": 12,
+        "median": 38.0,
+        "p90": 49.0,
+        "p95": 53.0,
+        "p99": 71.0,
+        "max": 144
+      }
+    },
+    "unique_train_tokens_108k": 62472,
+    "total_train_tokens_108k": 4171557,
+    "vocab_15k_json_bytes": 255022
+  },
+  "study_a_model_comparison": {
+    "tfidf_lr_prod_120k": {
+      "model_name": "TF-IDF + LogisticRegression (Production 120k)",
+      "train_samples": 120000,
+      "max_features": 15000,
+      "actual_features": 15000,
+      "parameter_count": 60004,
+      "serialized_size_bytes": 396412,
+      "serialized_size_mb": 0.378,
+      "artifact_sizes_bytes": {
+        "vectorizer.joblib": 171991,
+        "model.joblib": 224421,
+        "total_bytes": 396412
+      },
+      "trained_at": "2026-12-04T12:31:06Z",
+      "metrics_json_match": true,
+      "test_metrics": {
+        "accuracy": 0.913289,
+        "macro_precision": 0.913202,
+        "macro_recall": 0.913289,
+        "macro_f1": 0.913144,
+        "per_class_f1": {
+          "World": 0.918269,
+          "Sports": 0.963887,
+          "Business": 0.879789,
+          "Sci/Tech": 0.890633
+        },
+        "per_class_precision": {
+          "World": 0.932213,
+          "Sports": 0.95177,
+          "Business": 0.883289,
+          "Sci/Tech": 0.885536
+        },
+        "per_class_recall": {
+          "World": 0.904737,
+          "Sports": 0.976316,
+          "Business": 0.876316,
+          "Sci/Tech": 0.895789
+        },
+        "confusion_matrix": [
+          [
+            1719,
+            57,
+            78,
+            46
+          ],
+          [
+            23,
+            1855,
+            10,
+            12
+          ],
+          [
+            56,
+            17,
+            1665,
+            162
+          ],
+          [
+            46,
+            20,
+            132,
+            1702
+          ]
+        ]
+      },
+      "inference_latency_ms": {
+        "mean_ms": 0.4975,
+        "median_ms": 0.4897,
+        "p95_ms": 0.5652,
+        "n_samples": 500
+      }
+    },
+    "tfidf_lr_108k": {
+      "model_name": "TF-IDF + LogisticRegression",
+      "train_samples": 108000,
+      "max_features": 15000,
+      "actual_features": 15000,
+      "parameter_count": 60004,
+      "serialized_size_bytes": 396558,
+      "serialized_size_mb": 0.3782,
+      "artifact_breakdown_bytes": {
+        "vectorizer_bytes": 172060,
+        "classifier_bytes": 224498,
+        "total_bytes": 396558
+      },
+      "train_time_s": 17.1061,
+      "train_accuracy": 0.936491,
+      "val_accuracy": 0.917,
+      "val_macro_f1": 0.916808,
+      "test_metrics": {
+        "accuracy": 0.913026,
+        "macro_precision": 0.912988,
+        "macro_recall": 0.913026,
+        "macro_f1": 0.912891,
+        "per_class_f1": {
+          "World": 0.919208,
+          "Sports": 0.964425,
+          "Business": 0.880148,
+          "Sci/Tech": 0.887784
+        },
+        "per_class_precision": {
+          "World": 0.934712,
+          "Sports": 0.95182,
+          "Business": 0.882945,
+          "Sci/Tech": 0.882475
+        },
+        "per_class_recall": {
+          "World": 0.904211,
+          "Sports": 0.977368,
+          "Business": 0.877368,
+          "Sci/Tech": 0.893158
+        },
+        "confusion_matrix": [
+          [
+            1718,
+            60,
+            72,
+            50
+          ],
+          [
+            20,
+            1857,
+            11,
+            12
+          ],
+          [
+            54,
+            15,
+            1667,
+            164
+          ],
+          [
+            46,
+            19,
+            138,
+            1697
+          ]
+        ]
+      },
+      "inference_latency_ms": {
+        "mean_ms": 0.5165,
+        "median_ms": 0.5068,
+        "p95_ms": 0.611,
+        "n_samples": 500
+      }
+    },
+    "text_cnn": {
+      "model_name": "TextCNN",
+      "epochs": 6,
+      "best_epoch": 6,
+      "best_val_f1": 0.91211,
+      "val_accuracy": 0.91225,
+      "val_macro_f1": 0.91211,
+      "parameter_count": 997828,
+      "serialized_size_bytes": 3994697,
+      "serialized_size_mb": 3.8096,
+      "train_time_s": 185.1209,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.682883,
+          "val_loss": 0.353473,
+          "train_acc": 0.732481,
+          "val_acc": 0.883417,
+          "val_f1": 0.882937,
+          "lr": 0.00186603,
+          "epoch_time_s": 30.767
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.357991,
+          "val_loss": 0.29886,
+          "train_acc": 0.87825,
+          "val_acc": 0.902667,
+          "val_f1": 0.902702,
+          "lr": 0.0015,
+          "epoch_time_s": 30.641
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.283701,
+          "val_loss": 0.277682,
+          "train_acc": 0.903815,
+          "val_acc": 0.90825,
+          "val_f1": 0.908253,
+          "lr": 0.001,
+          "epoch_time_s": 30.913
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.241293,
+          "val_loss": 0.269699,
+          "train_acc": 0.917852,
+          "val_acc": 0.910083,
+          "val_f1": 0.909941,
+          "lr": 0.0005,
+          "epoch_time_s": 30.812
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.213838,
+          "val_loss": 0.269949,
+          "train_acc": 0.927454,
+          "val_acc": 0.912083,
+          "val_f1": 0.912059,
+          "lr": 0.00013397,
+          "epoch_time_s": 31.261
+        },
+        {
+          "epoch": 6,
+          "train_loss": 0.196197,
+          "val_loss": 0.268087,
+          "train_acc": 0.93338,
+          "val_acc": 0.91225,
+          "val_f1": 0.91211,
+          "lr": 0.0,
+          "epoch_time_s": 30.721
+        }
+      ],
+      "test_metrics": {
+        "accuracy": 0.905132,
+        "macro_precision": 0.904911,
+        "macro_recall": 0.905132,
+        "macro_f1": 0.904959,
+        "per_class_f1": {
+          "World": 0.906723,
+          "Sports": 0.961729,
+          "Business": 0.869772,
+          "Sci/Tech": 0.881613
+        },
+        "per_class_precision": {
+          "World": 0.915727,
+          "Sports": 0.951571,
+          "Business": 0.874867,
+          "Sci/Tech": 0.877477
+        },
+        "per_class_recall": {
+          "World": 0.897895,
+          "Sports": 0.972105,
+          "Business": 0.864737,
+          "Sci/Tech": 0.885789
+        },
+        "confusion_matrix": [
+          [
+            1706,
+            60,
+            82,
+            52
+          ],
+          [
+            26,
+            1847,
+            16,
+            11
+          ],
+          [
+            69,
+            16,
+            1643,
+            172
+          ],
+          [
+            62,
+            18,
+            137,
+            1683
+          ]
+        ]
+      },
+      "vocab_size": 15000,
+      "max_len": 128,
+      "oov_rate_test": 0.039692,
+      "inference_latency_ms": {
+        "mean_ms": 0.2659,
+        "median_ms": 0.259,
+        "p95_ms": 0.319,
+        "n_samples": 500
+      }
+    },
+    "text_bigru": {
+      "model_name": "TextBiGRU",
+      "epochs": 5,
+      "best_epoch": 4,
+      "best_val_f1": 0.912092,
+      "val_accuracy": 0.912333,
+      "val_macro_f1": 0.912092,
+      "parameter_count": 1010436,
+      "serialized_size_bytes": 4045570,
+      "serialized_size_mb": 3.8582,
+      "train_time_s": 723.8286,
+      "history": [
+        {
+          "epoch": 1,
+          "train_loss": 0.539485,
+          "val_loss": 0.319188,
+          "train_acc": 0.798509,
+          "val_acc": 0.8925,
+          "val_f1": 0.891907,
+          "lr": 0.00180902,
+          "epoch_time_s": 144.793
+        },
+        {
+          "epoch": 2,
+          "train_loss": 0.279226,
+          "val_loss": 0.274424,
+          "train_acc": 0.906981,
+          "val_acc": 0.906167,
+          "val_f1": 0.905953,
+          "lr": 0.00130902,
+          "epoch_time_s": 146.928
+        },
+        {
+          "epoch": 3,
+          "train_loss": 0.219739,
+          "val_loss": 0.266245,
+          "train_acc": 0.926296,
+          "val_acc": 0.910167,
+          "val_f1": 0.910134,
+          "lr": 0.00069098,
+          "epoch_time_s": 144.385
+        },
+        {
+          "epoch": 4,
+          "train_loss": 0.181435,
+          "val_loss": 0.277256,
+          "train_acc": 0.939361,
+          "val_acc": 0.912333,
+          "val_f1": 0.912092,
+          "lr": 0.00019098,
+          "epoch_time_s": 140.946
+        },
+        {
+          "epoch": 5,
+          "train_loss": 0.158647,
+          "val_loss": 0.272041,
+          "train_acc": 0.948148,
+          "val_acc": 0.911833,
+          "val_f1": 0.91181,
+          "lr": 0.0,
+          "epoch_time_s": 146.771
+        }
+      ],
+      "test_metrics": {
+        "accuracy": 0.904079,
+        "macro_precision": 0.903965,
+        "macro_recall": 0.904079,
+        "macro_f1": 0.903788,
+        "per_class_f1": {
+          "World": 0.898685,
+          "Sports": 0.954391,
+          "Business": 0.873186,
+          "Sci/Tech": 0.888889
+        },
+        "per_class_precision": {
+          "World": 0.880748,
+          "Sports": 0.945276,
+          "Business": 0.891877,
+          "Sci/Tech": 0.897959
+        },
+        "per_class_recall": {
+          "World": 0.917368,
+          "Sports": 0.963684,
+          "Business": 0.855263,
+          "Sci/Tech": 0.88
+        },
+        "confusion_matrix": [
+          [
+            1743,
+            63,
+            61,
+            33
+          ],
+          [
+            44,
+            1831,
+            14,
+            11
+          ],
+          [
+            106,
+            23,
+            1625,
+            146
+          ],
+          [
+            86,
+            20,
+            122,
+            1672
+          ]
+        ]
+      },
+      "vocab_size": 15000,
+      "max_len": 128,
+      "oov_rate_test": 0.039692,
+      "inference_latency_ms": {
+        "mean_ms": 1.5998,
+        "median_ms": 1.5165,
+        "p95_ms": 2.4108,
+        "n_samples": 500
+      }
+    }
+  },
+  "study_b_learning_curves": {
+    "text_cnn_epochs": [
+      {
+        "epoch": 1,
+        "train_loss": 0.682883,
+        "val_loss": 0.353473,
+        "train_acc": 0.732481,
+        "val_acc": 0.883417,
+        "val_f1": 0.882937,
+        "lr": 0.00186603,
+        "epoch_time_s": 30.767
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.357991,
+        "val_loss": 0.29886,
+        "train_acc": 0.87825,
+        "val_acc": 0.902667,
+        "val_f1": 0.902702,
+        "lr": 0.0015,
+        "epoch_time_s": 30.641
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.283701,
+        "val_loss": 0.277682,
+        "train_acc": 0.903815,
+        "val_acc": 0.90825,
+        "val_f1": 0.908253,
+        "lr": 0.001,
+        "epoch_time_s": 30.913
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.241293,
+        "val_loss": 0.269699,
+        "train_acc": 0.917852,
+        "val_acc": 0.910083,
+        "val_f1": 0.909941,
+        "lr": 0.0005,
+        "epoch_time_s": 30.812
+      },
+      {
+        "epoch": 5,
+        "train_loss": 0.213838,
+        "val_loss": 0.269949,
+        "train_acc": 0.927454,
+        "val_acc": 0.912083,
+        "val_f1": 0.912059,
+        "lr": 0.00013397,
+        "epoch_time_s": 31.261
+      },
+      {
+        "epoch": 6,
+        "train_loss": 0.196197,
+        "val_loss": 0.268087,
+        "train_acc": 0.93338,
+        "val_acc": 0.91225,
+        "val_f1": 0.91211,
+        "lr": 0.0,
+        "epoch_time_s": 30.721
+      }
+    ],
+    "text_bigru_epochs": [
+      {
+        "epoch": 1,
+        "train_loss": 0.539485,
+        "val_loss": 0.319188,
+        "train_acc": 0.798509,
+        "val_acc": 0.8925,
+        "val_f1": 0.891907,
+        "lr": 0.00180902,
+        "epoch_time_s": 144.793
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.279226,
+        "val_loss": 0.274424,
+        "train_acc": 0.906981,
+        "val_acc": 0.906167,
+        "val_f1": 0.905953,
+        "lr": 0.00130902,
+        "epoch_time_s": 146.928
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.219739,
+        "val_loss": 0.266245,
+        "train_acc": 0.926296,
+        "val_acc": 0.910167,
+        "val_f1": 0.910134,
+        "lr": 0.00069098,
+        "epoch_time_s": 144.385
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.181435,
+        "val_loss": 0.277256,
+        "train_acc": 0.939361,
+        "val_acc": 0.912333,
+        "val_f1": 0.912092,
+        "lr": 0.00019098,
+        "epoch_time_s": 140.946
+      },
+      {
+        "epoch": 5,
+        "train_loss": 0.158647,
+        "val_loss": 0.272041,
+        "train_acc": 0.948148,
+        "val_acc": 0.911833,
+        "val_f1": 0.91181,
+        "lr": 0.0,
+        "epoch_time_s": 146.771
+      }
+    ],
+    "tfidf_lr_sample_sizes": [
+      {
+        "train_samples": 2000,
+        "train_acc": 0.9805,
+        "val_acc": 0.856583,
+        "test_acc": 0.846447,
+        "val_f1": 0.855899,
+        "test_f1": 0.845721,
+        "actual_features": 15000,
+        "train_time_s": 0.2478
+      },
+      {
+        "train_samples": 5000,
+        "train_acc": 0.9628,
+        "val_acc": 0.876417,
+        "test_acc": 0.870789,
+        "val_f1": 0.875992,
+        "test_f1": 0.870337,
+        "actual_features": 15000,
+        "train_time_s": 0.5061
+      },
+      {
+        "train_samples": 15000,
+        "train_acc": 0.948267,
+        "val_acc": 0.8975,
+        "test_acc": 0.886711,
+        "val_f1": 0.897163,
+        "test_f1": 0.886384,
+        "actual_features": 15000,
+        "train_time_s": 1.771
+      },
+      {
+        "train_samples": 30000,
+        "train_acc": 0.944033,
+        "val_acc": 0.906833,
+        "test_acc": 0.896184,
+        "val_f1": 0.906591,
+        "test_f1": 0.895933,
+        "actual_features": 15000,
+        "train_time_s": 4.0011
+      },
+      {
+        "train_samples": 60000,
+        "train_acc": 0.939333,
+        "val_acc": 0.912167,
+        "test_acc": 0.903289,
+        "val_f1": 0.911935,
+        "test_f1": 0.903098,
+        "actual_features": 15000,
+        "train_time_s": 7.8328
+      },
+      {
+        "train_samples": 108000,
+        "train_acc": 0.936491,
+        "val_acc": 0.917,
+        "test_acc": 0.913026,
+        "val_f1": 0.916808,
+        "test_f1": 0.912891,
+        "actual_features": 15000,
+        "train_time_s": 14.2033
+      }
+    ]
+  },
+  "study_c_ablation_sweeps": {
+    "vocab_size_tfidf_lr": [
+      {
+        "vocab_size": 2000,
+        "actual_features": 2000,
+        "parameter_count": 8004,
+        "test_accuracy": 0.880263,
+        "test_macro_f1": 0.880022,
+        "val_accuracy": 0.888583,
+        "val_macro_f1": 0.888398,
+        "model_size_mb": 0.0517,
+        "train_time_s": 10.7855
+      },
+      {
+        "vocab_size": 5000,
+        "actual_features": 5000,
+        "parameter_count": 20004,
+        "test_accuracy": 0.898947,
+        "test_macro_f1": 0.898786,
+        "val_accuracy": 0.905417,
+        "val_macro_f1": 0.90519,
+        "model_size_mb": 0.1262,
+        "train_time_s": 11.2652
+      },
+      {
+        "vocab_size": 10000,
+        "actual_features": 10000,
+        "parameter_count": 40004,
+        "test_accuracy": 0.907632,
+        "test_macro_f1": 0.907531,
+        "val_accuracy": 0.914167,
+        "val_macro_f1": 0.913965,
+        "model_size_mb": 0.2518,
+        "train_time_s": 12.8162
+      },
+      {
+        "vocab_size": 15000,
+        "actual_features": 15000,
+        "parameter_count": 60004,
+        "test_accuracy": 0.913026,
+        "test_macro_f1": 0.912891,
+        "val_accuracy": 0.917,
+        "val_macro_f1": 0.916808,
+        "model_size_mb": 0.3782,
+        "train_time_s": 16.5506
+      },
+      {
+        "vocab_size": 30000,
+        "actual_features": 30000,
+        "parameter_count": 120004,
+        "test_accuracy": 0.916053,
+        "test_macro_f1": 0.915893,
+        "val_accuracy": 0.920917,
+        "val_macro_f1": 0.920712,
+        "model_size_mb": 0.7635,
+        "train_time_s": 15.08
+      }
+    ],
+    "vocab_size_text_cnn": [
+      {
+        "vocab_size": 2000,
+        "test_accuracy": 0.885526,
+        "test_macro_f1": 0.885221,
+        "val_accuracy": 0.8895,
+        "val_macro_f1": 0.889159,
+        "oov_rate_train": 0.241242,
+        "oov_rate_test": 0.24129,
+        "oov_pct_test": 24.13,
+        "parameter_count": 165828,
+        "model_size_mb": 0.6358,
+        "train_time_s": 115.5811,
+        "best_epoch": 4
+      },
+      {
+        "vocab_size": 5000,
+        "test_accuracy": 0.895789,
+        "test_macro_f1": 0.895545,
+        "val_accuracy": 0.9005,
+        "val_macro_f1": 0.900228,
+        "oov_rate_train": 0.124807,
+        "oov_rate_test": 0.125544,
+        "oov_pct_test": 12.55,
+        "parameter_count": 357828,
+        "model_size_mb": 1.3682,
+        "train_time_s": 115.9716,
+        "best_epoch": 4
+      },
+      {
+        "vocab_size": 10000,
+        "test_accuracy": 0.899342,
+        "test_macro_f1": 0.899181,
+        "val_accuracy": 0.904833,
+        "val_macro_f1": 0.904602,
+        "oov_rate_train": 0.062329,
+        "oov_rate_test": 0.064235,
+        "oov_pct_test": 6.42,
+        "parameter_count": 677828,
+        "model_size_mb": 2.5889,
+        "train_time_s": 124.4413,
+        "best_epoch": 4
+      },
+      {
+        "vocab_size": 15000,
+        "test_accuracy": 0.902368,
+        "test_macro_f1": 0.90224,
+        "val_accuracy": 0.90875,
+        "val_macro_f1": 0.908625,
+        "oov_rate_train": 0.037515,
+        "oov_rate_test": 0.039692,
+        "oov_pct_test": 3.97,
+        "parameter_count": 997828,
+        "model_size_mb": 3.8096,
+        "train_time_s": 132.0119,
+        "best_epoch": 3
+      },
+      {
+        "vocab_size": 30000,
+        "test_accuracy": 0.900921,
+        "test_macro_f1": 0.900853,
+        "val_accuracy": 0.906417,
+        "val_macro_f1": 0.90634,
+        "oov_rate_train": 0.011746,
+        "oov_rate_test": 0.015542,
+        "oov_pct_test": 1.55,
+        "parameter_count": 1957828,
+        "model_size_mb": 7.4717,
+        "train_time_s": 142.8553,
+        "best_epoch": 3
+      }
+    ],
+    "seq_length_text_cnn": [
+      {
+        "max_len": 16,
+        "test_accuracy": 0.874605,
+        "test_macro_f1": 0.874444,
+        "val_accuracy": 0.8765,
+        "val_macro_f1": 0.876271,
+        "truncation_rate_train": 0.996037,
+        "truncation_rate_test": 0.995789,
+        "truncation_pct_test": 99.58,
+        "avg_latency_ms": 0.2223,
+        "median_latency_ms": 0.216,
+        "p95_latency_ms": 0.275,
+        "train_time_s": 20.8844,
+        "best_epoch": 4
+      },
+      {
+        "max_len": 32,
+        "test_accuracy": 0.897895,
+        "test_macro_f1": 0.89765,
+        "val_accuracy": 0.901417,
+        "val_macro_f1": 0.901197,
+        "truncation_rate_train": 0.745583,
+        "truncation_rate_test": 0.738947,
+        "truncation_pct_test": 73.89,
+        "avg_latency_ms": 0.2311,
+        "median_latency_ms": 0.2257,
+        "p95_latency_ms": 0.2608,
+        "train_time_s": 29.99,
+        "best_epoch": 4
+      },
+      {
+        "max_len": 64,
+        "test_accuracy": 0.901711,
+        "test_macro_f1": 0.901454,
+        "val_accuracy": 0.9075,
+        "val_macro_f1": 0.907256,
+        "truncation_rate_train": 0.020769,
+        "truncation_rate_test": 0.016579,
+        "truncation_pct_test": 1.66,
+        "avg_latency_ms": 0.2652,
+        "median_latency_ms": 0.2609,
+        "p95_latency_ms": 0.3197,
+        "train_time_s": 56.1315,
+        "best_epoch": 4
+      },
+      {
+        "max_len": 128,
+        "test_accuracy": 0.902368,
+        "test_macro_f1": 0.90224,
+        "val_accuracy": 0.90875,
+        "val_macro_f1": 0.908625,
+        "truncation_rate_train": 0.000694,
+        "truncation_rate_test": 0.000921,
+        "truncation_pct_test": 0.09,
+        "avg_latency_ms": 0.3092,
+        "median_latency_ms": 0.3024,
+        "p95_latency_ms": 0.3614,
+        "train_time_s": 149.1159,
+        "best_epoch": 3
+      },
+      {
+        "max_len": 256,
+        "test_accuracy": 0.903816,
+        "test_macro_f1": 0.903692,
+        "val_accuracy": 0.90725,
+        "val_macro_f1": 0.907147,
+        "truncation_rate_train": 0.0,
+        "truncation_rate_test": 0.0,
+        "truncation_pct_test": 0.0,
+        "avg_latency_ms": 0.361,
+        "median_latency_ms": 0.3519,
+        "p95_latency_ms": 0.4325,
+        "train_time_s": 293.5537,
+        "best_epoch": 3
+      }
+    ]
+  },
+  "study_d_error_analysis": {
+    "agreement_summary": {
+      "total_test_samples": 7600,
+      "all_three_correct": 6560,
+      "all_three_wrong": 415,
+      "tfidf_wrong_both_neural_correct": 76,
+      "tfidf_wrong_cnn_only_correct": 71,
+      "tfidf_wrong_gru_only_correct": 99,
+      "tfidf_correct_both_neural_wrong": 71,
+      "tfidf_correct_at_least_one_neural_wrong": 379,
+      "tfidf_total_errors": 661,
+      "text_cnn_total_errors": 721,
+      "text_bigru_total_errors": 729
+    },
+    "misclassified_examples": [
+      {
+        "test_index": 2591,
+        "error_bucket": "shared_mistake",
+        "title": "Sports Court Hears Hamm Gold Medal Appeal",
+        "description": "LAUSANNE, Switzerland - Paul Hamm appeared before the sports world's highest court Monday to argue why he should he keep his Olympic gymnastics gold medal.    The Court of Arbitration for Sport convened to hear the appeal from a South Korean gymnast who believes he was unfairly deprived of the gold in the men's all-around event in Athens last month because of a scoring error...",
+        "cleaned_text": "sports court hears hamm gold medal appeal lausanne switzerland paul hamm appeared before the sports world s highest court monday to argue why he should he keep his olympic gymnastics gold medal the court of arbitration for sport convened to hear the appeal from a south korean gymnast who believes he was unfairly deprived of the gold in the men s all around event in athens last month because of a scoring error",
+        "true_label": "World",
+        "tfidf_pred": "Sports",
+        "tfidf_confidence": 0.9977,
+        "tfidf_true_prob": 0.002,
+        "text_cnn_pred": "Sports",
+        "text_cnn_confidence": 0.9946,
+        "text_cnn_correct": false,
+        "text_bigru_pred": "Sports",
+        "text_bigru_confidence": 0.9995,
+        "text_bigru_correct": false
+      },
+      {
+        "test_index": 6592,
+        "error_bucket": "shared_mistake",
+        "title": "Sony, IBM, Toshiba Give Details of 'Cell' Chip (Reuters)",
+        "description": "Reuters - IBM , Sony Corp. (6758.T) and\\Toshiba Corp. (6502.T) on Monday revealed their plans for the\\powerful new \"Cell\" processor the three are jointly producing\\to run next-generation computers, game consoles and\\televisions.",
+        "cleaned_text": "sony ibm toshiba give details of cell chip reuters reuters ibm sony corp 6758 t and toshiba corp 6502 t on monday revealed their plans for the powerful new cell processor the three are jointly producing to run next generation computers game consoles and televisions",
+        "true_label": "Business",
+        "tfidf_pred": "Sci/Tech",
+        "tfidf_confidence": 0.9966,
+        "tfidf_true_prob": 0.0026,
+        "text_cnn_pred": "Sci/Tech",
+        "text_cnn_confidence": 0.9981,
+        "text_cnn_correct": false,
+        "text_bigru_pred": "Sci/Tech",
+        "text_bigru_confidence": 0.9966,
+        "text_bigru_correct": false
+      },
+      {
+        "test_index": 4097,
+        "error_bucket": "shared_mistake",
+        "title": "Greenspan: Debt, home prices not dangerous",
+        "description": "The record level of debt carried by American households and soaring home prices do not appear to represent serious threats to the US economy, Federal Reserve Chairman Alan Greenspan said Tuesday.",
+        "cleaned_text": "greenspan debt home prices not dangerous the record level of debt carried by american households and soaring home prices do not appear to represent serious threats to the us economy federal reserve chairman alan greenspan said tuesday",
+        "true_label": "Sci/Tech",
+        "tfidf_pred": "Business",
+        "tfidf_confidence": 0.9904,
+        "tfidf_true_prob": 0.0014,
+        "text_cnn_pred": "Business",
+        "text_cnn_confidence": 0.9989,
+        "text_cnn_correct": false,
+        "text_bigru_pred": "Business",
+        "text_bigru_confidence": 0.9929,
+        "text_bigru_correct": false
+      },
+      {
+        "test_index": 7539,
+        "error_bucket": "shared_mistake",
+        "title": "Mars water tops science honours",
+        "description": "The discovery that salty, acidic water once flowed across the surface of Mars has topped a list of the 10 key scientific advances of 2004.",
+        "cleaned_text": "mars water tops science honours the discovery that salty acidic water once flowed across the surface of mars has topped a list of the 10 key scientific advances of 2004",
+        "true_label": "World",
+        "tfidf_pred": "Sci/Tech",
+        "tfidf_confidence": 0.9875,
+        "tfidf_true_prob": 0.0044,
+        "text_cnn_pred": "Sci/Tech",
+        "text_cnn_confidence": 0.9983,
+        "text_cnn_correct": false,
+        "text_bigru_pred": "Sci/Tech",
+        "text_bigru_confidence": 0.9977,
+        "text_bigru_correct": false
+      },
+      {
+        "test_index": 3163,
+        "error_bucket": "both_neural_win",
+        "title": "U.S. Seeks Reconciliation with Oil-Rich Venezuela",
+        "description": " SAO PAULO, Brazil (Reuters) - The United States said on  Monday it will seek better ties with oil-rich Venezuela in the  clearest sign since President Hugo Chavez won a recall  referendum in August that Washington is looking for  reconciliation with the firebrand populist.",
+        "cleaned_text": "u s seeks reconciliation with oil rich venezuela sao paulo brazil reuters the united states said on monday it will seek better ties with oil rich venezuela in the clearest sign since president hugo chavez won a recall referendum in august that washington is looking for reconciliation with the firebrand populist",
+        "true_label": "World",
+        "tfidf_pred": "Business",
+        "tfidf_confidence": 0.7618,
+        "tfidf_true_prob": 0.2015,
+        "text_cnn_pred": "World",
+        "text_cnn_confidence": 0.8698,
+        "text_cnn_correct": true,
+        "text_bigru_pred": "World",
+        "text_bigru_confidence": 0.7452,
+        "text_bigru_correct": true
+      },
+      {
+        "test_index": 2299,
+        "error_bucket": "both_neural_win",
+        "title": "Commission backs 5bn British Energy deal",
+        "description": "British Energy, the nuclear generator, yesterday welcomed a decision by the European commission to approve a government-backed 5bn rescue plan.",
+        "cleaned_text": "commission backs 5bn british energy deal british energy the nuclear generator yesterday welcomed a decision by the european commission to approve a government backed 5bn rescue plan",
+        "true_label": "Business",
+        "tfidf_pred": "World",
+        "tfidf_confidence": 0.7584,
+        "tfidf_true_prob": 0.2137,
+        "text_cnn_pred": "Business",
+        "text_cnn_confidence": 0.7545,
+        "text_cnn_correct": true,
+        "text_bigru_pred": "Business",
+        "text_bigru_confidence": 0.7569,
+        "text_bigru_correct": true
+      },
+      {
+        "test_index": 2285,
+        "error_bucket": "both_neural_win",
+        "title": "Mobile boom draws telecom manufacturing to India",
+        "description": "BANGALORE, INDIA - An anticipated boom in mobile telephony use in India is attracting multinational and local companies to establish manufacturing operations in the country.",
+        "cleaned_text": "mobile boom draws telecom manufacturing to india bangalore india an anticipated boom in mobile telephony use in india is attracting multinational and local companies to establish manufacturing operations in the country",
+        "true_label": "Sci/Tech",
+        "tfidf_pred": "Business",
+        "tfidf_confidence": 0.7489,
+        "tfidf_true_prob": 0.1679,
+        "text_cnn_pred": "Sci/Tech",
+        "text_cnn_confidence": 0.4758,
+        "text_cnn_correct": true,
+        "text_bigru_pred": "Sci/Tech",
+        "text_bigru_confidence": 0.5442,
+        "text_bigru_correct": true
+      },
+      {
+        "test_index": 2357,
+        "error_bucket": "both_neural_win",
+        "title": "Mass. court denies new trial for convict",
+        "description": "BOSTON -- The state appeals court on Thursday declined to allow a new trial for a father convicted of beating a man to death at their sons #39; hockey practice.",
+        "cleaned_text": "mass court denies new trial for convict boston the state appeals court on thursday declined to allow a new trial for a father convicted of beating a man to death at their sons hockey practice",
+        "true_label": "Sports",
+        "tfidf_pred": "World",
+        "tfidf_confidence": 0.7194,
+        "tfidf_true_prob": 0.1019,
+        "text_cnn_pred": "Sports",
+        "text_cnn_confidence": 0.9453,
+        "text_cnn_correct": true,
+        "text_bigru_pred": "Sports",
+        "text_bigru_confidence": 0.538,
+        "text_bigru_correct": true
+      },
+      {
+        "test_index": 4782,
+        "error_bucket": "cnn_only_win",
+        "title": "Racing in an Evening Gown (Forbes.com)",
+        "description": "Forbes.com - Not every driver was dressed formally for the start of this year's Bullrun, a road rally that begins in London, at the Marble Arch, and ends three days later in Ibiza, Spain. Yet as drivers thrummed their engines nervously on the afternoon of Sept. 23, waiting for the checkered flag, a quick inspection of the field revealed one entrant clad in an Oxford shirt and gray pinstripe blazer, another sporting a tuxedo, and a third--me--wearing a red couture Matthew Earnest gown.",
+        "cleaned_text": "racing in an evening gown forbes com forbes com not every driver was dressed formally for the start of this year s bullrun a road rally that begins in london at the marble arch and ends three days later in ibiza spain yet as drivers thrummed their engines nervously on the afternoon of sept 23 waiting for the checkered flag a quick inspection of the field revealed one entrant clad in an oxford shirt and gray pinstripe blazer another sporting a tuxedo and a third me wearing a red couture matthew earnest gown",
+        "true_label": "Business",
+        "tfidf_pred": "Sports",
+        "tfidf_confidence": 0.8817,
+        "tfidf_true_prob": 0.0541,
+        "text_cnn_pred": "Business",
+        "text_cnn_confidence": 0.6488,
+        "text_cnn_correct": true,
+        "text_bigru_pred": "Sports",
+        "text_bigru_confidence": 0.9445,
+        "text_bigru_correct": false
+      },
+      {
+        "test_index": 5322,
+        "error_bucket": "cnn_only_win",
+        "title": "Cellphones outstrip landlines in India (AFP)",
+        "description": "AFP - Mobile phone users have outstripped traditional landline connections in India, the government announced.",
+        "cleaned_text": "cellphones outstrip landlines in india afp afp mobile phone users have outstripped traditional landline connections in india the government announced",
+        "true_label": "Sci/Tech",
+        "tfidf_pred": "World",
+        "tfidf_confidence": 0.8805,
+        "tfidf_true_prob": 0.1033,
+        "text_cnn_pred": "Sci/Tech",
+        "text_cnn_confidence": 0.8844,
+        "text_cnn_correct": true,
+        "text_bigru_pred": "World",
+        "text_bigru_confidence": 0.6148,
+        "text_bigru_correct": false
+      },
+      {
+        "test_index": 1373,
+        "error_bucket": "bigru_only_win",
+        "title": "Stocks Drop After Greenspan Testimony",
+        "description": "NEW YORK - Investors were unmoved by Federal Reserve Chairman Alan Greenspan's improved assessment of the economy, with stocks falling narrowly Wednesday in light trading.    While Greenspan said the economy has \"regained some traction\" after the summer's slowdown, he echoed Wall Street's concerns over energy prices, which have fallen from record highs in recent weeks but stubbornly remain above \\$40 per barrel...",
+        "cleaned_text": "stocks drop after greenspan testimony new york investors were unmoved by federal reserve chairman alan greenspan s improved assessment of the economy with stocks falling narrowly wednesday in light trading while greenspan said the economy has regained some traction after the summer s slowdown he echoed wall street s concerns over energy prices which have fallen from record highs in recent weeks but stubbornly remain above 40 per barrel",
+        "true_label": "World",
+        "tfidf_pred": "Business",
+        "tfidf_confidence": 0.9386,
+        "tfidf_true_prob": 0.0587,
+        "text_cnn_pred": "Business",
+        "text_cnn_confidence": 0.6713,
+        "text_cnn_correct": false,
+        "text_bigru_pred": "World",
+        "text_bigru_confidence": 0.6975,
+        "text_bigru_correct": true
+      },
+      {
+        "test_index": 1835,
+        "error_bucket": "bigru_only_win",
+        "title": "Mexico Migrant Smugglers Turning to Sea (AP)",
+        "description": "AP - Migrant smugglers are skirting heightened security along the border by using small boats to shuttle people from the under-supervised Baja coast into Southern California marinas and harbors, already jammed with legal commercial ships and pleasure boat traffic.",
+        "cleaned_text": "mexico migrant smugglers turning to sea ap ap migrant smugglers are skirting heightened security along the border by using small boats to shuttle people from the under supervised baja coast into southern california marinas and harbors already jammed with legal commercial ships and pleasure boat traffic",
+        "true_label": "World",
+        "tfidf_pred": "Sci/Tech",
+        "tfidf_confidence": 0.8861,
+        "tfidf_true_prob": 0.1061,
+        "text_cnn_pred": "Sci/Tech",
+        "text_cnn_confidence": 0.9477,
+        "text_cnn_correct": false,
+        "text_bigru_pred": "World",
+        "text_bigru_confidence": 0.8823,
+        "text_bigru_correct": true
+      }
+    ],
+    "confusion_pairs": {
+      "tfidf_lr_108k": [
+        {
+          "true_class": "Business",
+          "pred_class": "Sci/Tech",
+          "count": 164,
+          "pct_of_true_class": 8.63
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Business",
+          "count": 138,
+          "pct_of_true_class": 7.26
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Business",
+          "count": 72,
+          "pct_of_true_class": 3.79
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sports",
+          "count": 60,
+          "pct_of_true_class": 3.16
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "World",
+          "count": 54,
+          "pct_of_true_class": 2.84
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sci/Tech",
+          "count": 50,
+          "pct_of_true_class": 2.63
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "World",
+          "count": 46,
+          "pct_of_true_class": 2.42
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "World",
+          "count": 20,
+          "pct_of_true_class": 1.05
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Sports",
+          "count": 19,
+          "pct_of_true_class": 1.0
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "Sports",
+          "count": 15,
+          "pct_of_true_class": 0.79
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Sci/Tech",
+          "count": 12,
+          "pct_of_true_class": 0.63
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Business",
+          "count": 11,
+          "pct_of_true_class": 0.58
+        }
+      ],
+      "tfidf_lr_prod_120k": [
+        {
+          "true_class": "Business",
+          "pred_class": "Sci/Tech",
+          "count": 162,
+          "pct_of_true_class": 8.53
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Business",
+          "count": 132,
+          "pct_of_true_class": 6.95
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Business",
+          "count": 78,
+          "pct_of_true_class": 4.11
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sports",
+          "count": 57,
+          "pct_of_true_class": 3.0
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "World",
+          "count": 56,
+          "pct_of_true_class": 2.95
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "World",
+          "count": 46,
+          "pct_of_true_class": 2.42
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sci/Tech",
+          "count": 46,
+          "pct_of_true_class": 2.42
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "World",
+          "count": 23,
+          "pct_of_true_class": 1.21
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Sports",
+          "count": 20,
+          "pct_of_true_class": 1.05
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "Sports",
+          "count": 17,
+          "pct_of_true_class": 0.89
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Sci/Tech",
+          "count": 12,
+          "pct_of_true_class": 0.63
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Business",
+          "count": 10,
+          "pct_of_true_class": 0.53
+        }
+      ],
+      "text_cnn": [
+        {
+          "true_class": "Business",
+          "pred_class": "Sci/Tech",
+          "count": 172,
+          "pct_of_true_class": 9.05
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Business",
+          "count": 137,
+          "pct_of_true_class": 7.21
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Business",
+          "count": 82,
+          "pct_of_true_class": 4.32
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "World",
+          "count": 69,
+          "pct_of_true_class": 3.63
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "World",
+          "count": 62,
+          "pct_of_true_class": 3.26
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sports",
+          "count": 60,
+          "pct_of_true_class": 3.16
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sci/Tech",
+          "count": 52,
+          "pct_of_true_class": 2.74
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "World",
+          "count": 26,
+          "pct_of_true_class": 1.37
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Sports",
+          "count": 18,
+          "pct_of_true_class": 0.95
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "Sports",
+          "count": 16,
+          "pct_of_true_class": 0.84
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Business",
+          "count": 16,
+          "pct_of_true_class": 0.84
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Sci/Tech",
+          "count": 11,
+          "pct_of_true_class": 0.58
+        }
+      ],
+      "text_bigru": [
+        {
+          "true_class": "Business",
+          "pred_class": "Sci/Tech",
+          "count": 146,
+          "pct_of_true_class": 7.68
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Business",
+          "count": 122,
+          "pct_of_true_class": 6.42
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "World",
+          "count": 106,
+          "pct_of_true_class": 5.58
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "World",
+          "count": 86,
+          "pct_of_true_class": 4.53
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sports",
+          "count": 63,
+          "pct_of_true_class": 3.32
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Business",
+          "count": 61,
+          "pct_of_true_class": 3.21
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "World",
+          "count": 44,
+          "pct_of_true_class": 2.32
+        },
+        {
+          "true_class": "World",
+          "pred_class": "Sci/Tech",
+          "count": 33,
+          "pct_of_true_class": 1.74
+        },
+        {
+          "true_class": "Business",
+          "pred_class": "Sports",
+          "count": 23,
+          "pct_of_true_class": 1.21
+        },
+        {
+          "true_class": "Sci/Tech",
+          "pred_class": "Sports",
+          "count": 20,
+          "pct_of_true_class": 1.05
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Business",
+          "count": 14,
+          "pct_of_true_class": 0.74
+        },
+        {
+          "true_class": "Sports",
+          "pred_class": "Sci/Tech",
+          "count": 11,
+          "pct_of_true_class": 0.58
+        }
+      ]
+    }
+  }
+}
