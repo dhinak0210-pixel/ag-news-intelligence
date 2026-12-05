@@ -1,0 +1,7 @@
+# Copy to backend.hcl after applying infrastructure/bootstrap/terraform-state.
+# Replace <PROJECT_ID> with your AWS project ID (319698060219 for Next Big Thing).
+bucket       = "ag-news-mlops-tfstate-<PROJECT_ID>"
+key          = "prod/terraform.tfstate"
+region       = "ap-southeast-2"
+encrypt      = true
+use_lockfile = true

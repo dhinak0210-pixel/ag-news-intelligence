@@ -18,8 +18,8 @@ flowchart LR
     MS -->|"load once at startup"| ART["backend/models/ (0.38 MB .joblib + metrics.json)"]
     FA -.->|"serves compiled bundle"| DIST["frontend/dist (Vite + React + Tailwind v4)"]
 
-    subgraph AWS["Optional AWS ECS Fargate IaC (infrastructure/terraform/)"]
-        ALB["Application Load Balancer (/api/health)"] --> ECS["ECS Fargate Task (256 CPU / 512 MiB)"]
+    subgraph AWS["Optional AWS ECS Fargate IaC (infrastructure/ — Sydney ap-southeast-2)"]
+        ALB["Application Load Balancer (/api/health)"] --> ECS["ECS Fargate Task (Private Subnets, 256 CPU / 512 MiB)"]
         ECR["Amazon ECR"] --> ECS
         S3["Amazon S3 (Model Artifacts)"] --> ECS
         ECS --> CW["CloudWatch Logs"]
@@ -246,21 +246,34 @@ cd frontend && npm run lint && npm run build
 
 ---
 
-## AWS ECS Fargate Migration (`infrastructure/terraform/`)
+## AWS ECS Fargate MLOps Infrastructure (`infrastructure/` — Sydney `ap-southeast-2`)
 
-Modular Terraform configuration is included for migrating the container to AWS when ready (validated via `terraform fmt -check` and `terraform validate`; **do not apply without reviewing AWS costs**):
+Modular Terraform configuration (`Terraform >= 1.10`) and a passwordless GitHub Actions **AWS OIDC** workflow are prepared for migrating the container to **AWS (`ap-southeast-2` Sydney)** with isolated `dev` and `prod` environments and remote S3 state locking (`use_lockfile = true`; **do not run `terraform apply` without reviewing AWS costs**):
 
-| File | Provisioned Resources |
+- **Architecture Diagrams & Contracts:** [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md)
+- **Architecture Decision Records (ADRs):** [`docs/adr/`](docs/adr/ADR-001-ecs-over-eks.md)
+- **Operational Runbooks (Deploy, Rollback, Troubleshoot):** [`docs/runbooks/`](docs/runbooks/DEPLOYMENT_RUNBOOK.md)
+- **Cost & Spend Analysis (`ap-southeast-2`):** [`docs/cost-reports/COST_ESTIMATE_AP_SOUTHEAST_2.md`](docs/cost-reports/COST_ESTIMATE_AP_SOUTHEAST_2.md)
+- **Test, Load, Security & MLOps Reports:** [`docs/test-reports/`](docs/test-reports/LOAD_AND_RELIABILITY_REPORT.md)
+- **Phase 0 Inventory & Assessment Report:** [`docs/PHASE_0_REPORT.md`](docs/PHASE_0_REPORT.md)
+- **Plain-English Step-by-Step Guide:** [`docs/AWS_MLOPS_GUIDE.md`](docs/AWS_MLOPS_GUIDE.md)
+- **Terraform Architecture & Cost Details:** [`infrastructure/README.md`](infrastructure/README.md)
+- **GitHub OIDC Deploy Workflow:** [`.github/workflows/deploy-aws.yml`](.github/workflows/deploy-aws.yml)
+
+| Path | Resources |
 | :--- | :--- |
-| `providers.tf` | Terraform `>= 1.5.0`, `hashicorp/aws ~> 5.0`, default tags |
-| `variables.tf` | Configurable region, CIDR, `container_port` (`8000`), `cpu` (`256`), `memory` (`512`), `desired_count` (`1`), `allowed_origins` |
-| `network.tf` | VPC (`10.0.0.0/16`), 2 public subnets across 2 AZs, Internet Gateway, ALB + ECS task security groups |
-| `iam.tf` | Least-privilege ECS task execution role + S3 read-only ECS task role |
-| `ecr_s3.tf` | ECR repository (scan-on-push + lifecycle retention) and private encrypted/versioned S3 model bucket |
-| `ecs.tf` | ECS Fargate cluster, CloudWatch log group (`14`-day retention), Application Load Balancer + `/api/health` target group, task definition, and service |
-| `outputs.tf` | Public ALB DNS name, `service_url`, `health_check_url`, ECR URL, S3 bucket, cluster/service names |
+| `bootstrap/terraform-state` | Versioned, encrypted S3 remote state bucket (native `use_lockfile = true`, optional DynamoDB lock table) |
+| `modules/network` | VPC, restricted default SG, 2 public + 2 private subnets across 2 AZs in `ap-southeast-2`, IGW, opt-in NAT (`false`), free S3 Gateway endpoint + PrivateLink endpoints (`ecr.api`, `ecr.dkr`, `logs`, `sqs`) |
+| `modules/security` | ALB/ECS/Worker security groups, least-privilege ECS IAM roles, GitHub OIDC provider & deploy role, opt-in WAFv2, Secrets Manager, single-Region CloudTrail, and GuardDuty toggle |
+| `modules/storage` | Versioned/encrypted S3 model/data bucket (TLS-only policy, lifecycle rules) + SQS inference queue & 14-day DLQ |
+| `modules/registry` | ECR repositories (API, optional worker/frontend, scan-on-push, `IMMUTABLE` tags, lifecycle policy) |
+| `modules/load-balancer` | ALB, `/api/health` target group, `/api/*` split microservice routing option, HTTP (`80`) + optional ACM HTTPS (`443`) & WAFv2 association |
+| `modules/compute` | ECS Fargate cluster, read-only root FS API/worker/frontend services, circuit breaker, CPU & SQS-backlog autoscaling |
+| `modules/monitoring` | CloudWatch alarms (`ALB 5XX`, `p95 latency`, `ECS CPU`, `SQS DLQ`) & 4-widget observability dashboard |
+| `modules/mlops` | AWS Step Functions retraining state machine (`Train -> Evaluate/Drift -> Promote`), Fargate retrain task & optional weekly EventBridge schedule |
+| `environments/dev` & `prod` | Isolated `dev` (`10.10.0.0/16`, `256` CPU / `512` MiB, 1-AZ endpoints) and `prod` (`10.20.0.0/16`, `512` CPU / `1024` MiB, 2-AZ endpoints, WAF, Container Insights) |
 
-**Estimated baseline AWS cost (`us-east-1`, 1 task 24/7):** ~\$26–\$28/month (ALB ~\$16.20/mo base + LCU, Fargate 0.25 vCPU / 0.5 GB ~\$8.89/mo, CloudWatch/ECR/S3 ~\$0.50–\$2/mo; public subnets with `assign_public_ip = true` avoid ~\$32.85/mo NAT Gateway costs).
+**Cost controls (`ap-southeast-2`):** NAT Gateways are disabled (`$0`), S3 Gateway VPC endpoint is free (`$0`), and `dev` defaults to 1-AZ PrivateLink interface endpoints (or can toggle `use_private_subnets = false` / `enable_interface_vpc_endpoints = false` or `desired_count = 0` to pause compute charges). See [`docs/cost-reports/COST_ESTIMATE_AP_SOUTHEAST_2.md`](docs/cost-reports/COST_ESTIMATE_AP_SOUTHEAST_2.md).
 
 ---
 
@@ -268,37 +281,64 @@ Modular Terraform configuration is included for migrating the container to AWS w
 
 ```text
 .
-├── .github/workflows/ci.yml        # Backend pytest, frontend lint/build, Docker build CI
+├── .github/workflows/
+│   ├── ci.yml                      # Backend/Worker/ML pytest, frontend lint/build, Docker, Checkov & Trivy CI
+│   └── deploy-aws.yml              # Manual/env-gated ECS deployment via AWS OIDC (ap-southeast-2)
 ├── .gitignore
-├── Dockerfile                      # Multi-stage Node 22 build -> Python 3.11 slim runtime
-├── docker-compose.yml              # Local full-stack container & healthcheck
+├── AGENTS.md                       # AWS Agent Toolkit starter rules for New AWS Experience projects
+├── Dockerfile                      # Single-container Node 22 -> Python 3.11 runtime (Render Free Tier)
+├── docker-compose.yml              # Single-container local preview & healthcheck
+├── docker-compose.microservices.yml # Full 3-container local stack (frontend :3000 + api :8000 + worker)
 ├── render.yaml                     # Render Free Tier Docker web service blueprint
 ├── README.md
 ├── backend/
+│   ├── Dockerfile                  # Standalone FastAPI inference & batch API container (:8000)
 │   ├── app/
-│   │   ├── main.py                 # FastAPI app, lifespan, slowapi, CORS, SPA serving
+│   │   ├── main.py                 # FastAPI (/api/health, /api/predict, /api/batch, /api/metrics, OTel, SPA)
+│   │   ├── batch_store.py          # Idempotent local file-queue / AWS SQS+S3 batch persistence
+│   │   ├── telemetry.py            # OpenTelemetry TracerProvider, latency quantiles & JSON access logs
 │   │   ├── model_service.py        # Preprocessing, artifact loading, prediction logic
 │   │   └── schemas.py              # Pydantic v2 request/response models
-│   ├── models/
-│   │   ├── metrics.json            # Exact test evaluation metrics & metadata
-│   │   ├── model.joblib            # Trained LogisticRegression classifier
-│   │   └── vectorizer.joblib       # Fitted float32 TfidfVectorizer (15k features)
-│   ├── tests/
-│   │   └── test_api.py             # 24 API, validation, rate-limit & SPA tests
+│   ├── models/                     # Committed TF-IDF + LogisticRegression baseline artifacts (0.38 MB)
+│   ├── tests/                      # 44 API, validation, rate-limit, batch, telemetry & OTel tests
 │   ├── requirements.txt            # Pinned Python dependencies
-│   └── train.py                    # Reproducible AG News training & evaluation script
-├── experiments/
-│   ├── data_utils.py               # AG News loader, preprocessing parity, vocab & length stats
-│   ├── models.py                   # PyTorch TextCNN & TextBiGRU neural baselines
-│   ├── plot_results.py             # Generates high-DPI charts under reports/figures/
-│   ├── requirements.txt            # Offline experiment dependencies (PyTorch, plotting, Jupyter)
-│   └── run_experiments.py          # Runs model comparison, learning curves, ablations & error analysis
+│   └── train.py                    # Reproducible baseline training & evaluation script
+├── worker/
+│   ├── Dockerfile                  # Standalone batch worker container (MODEL_DIR=/app/models)
+│   ├── app/                        # BatchWorker polling local queue or AWS SQS+S3 with 3-retry & DLQ
+│   ├── tests/                      # 7 worker retry, idempotency, chaos & SQS/S3 mock tests
+│   └── requirements.txt
+├── ml/
+│   ├── data/                       # AG News split/digest loader & S3 sync
+│   ├── training/                   # MLflow-tracked candidate training (ml.training.train)
+│   ├── evaluation/                 # Fixed holdout evaluation, p50/p95 latency & artifact size
+│   ├── registry/                   # Candidate-vs-production non-regression promotion gate
+│   ├── monitoring/                 # PSI / TVD category drift & OOV vocabulary monitor
+│   └── tests/                      # 12 offline ML pipeline unit tests
 ├── frontend/
-│   ├── src/                        # React 19 + TypeScript + Tailwind CSS v4 dashboard
-│   ├── index.html
-│   ├── package.json
+│   ├── Dockerfile                  # Multi-stage Node 22 -> unprivileged Nginx (:8080, API reverse proxy)
+│   ├── nginx.conf.template         # /api/* proxy + SPA fallback + /healthz
+│   ├── src/                        # React 19 + TS + Tailwind v4 UI (Single, Batch Queue & Observability)
 │   └── vite.config.ts              # Dev proxy (/api -> 127.0.0.1:8000)
-├── infrastructure/terraform/       # Modular AWS ECS Fargate Terraform IaC
+├── infrastructure/
+│   ├── README.md                   # Terraform module & Sydney cost/validation guide
+│   ├── bootstrap/terraform-state/  # S3 remote state bucket + native S3 lockfile / optional DynamoDB
+│   ├── modules/                    # network, security, storage, registry, load-balancer, compute, monitoring, mlops
+│   └── environments/               # Isolated dev/ and prod/ stacks in ap-southeast-2
+├── helm/future-eks/                # Documented deferred Phase 10 EKS + Helm + Argo CD extension
+├── scripts/
+│   ├── k6/                         # Load, high-traffic, spike & soak test scripts
+│   ├── security/                   # Local Terraform + Checkov + Trivy scan helper
+│   └── reliability/                # End-to-end batch, worker crash/restart & DLQ verification script
+├── docs/
+│   ├── architecture/               # ARCHITECTURE.md (system, network, SQS, Step Functions diagrams)
+│   ├── adr/                        # ADR-001 through ADR-004 architectural decisions
+│   ├── runbooks/                   # Deployment, Rollback & Troubleshooting runbooks
+│   ├── cost-reports/               # Sydney (ap-southeast-2) cost breakdown & $20/mo controls
+│   ├── test-reports/               # Verified Checkov/Trivy, k6/Chaos & MLOps evaluation reports
+│   ├── AWS_MLOPS_GUIDE.md          # Beginner-friendly AWS CLI, OIDC, Terraform & cost guide
+│   └── PHASE_0_REPORT.md           # Phase 0 environment, compatibility & inventory report
+├── experiments/                    # Offline PyTorch TextCNN/TextBiGRU comparison & ablations
 ├── notebooks/
 │   └── ag_news_experiments.ipynb   # Executed Jupyter notebook reproducing tables & figures
 └── reports/

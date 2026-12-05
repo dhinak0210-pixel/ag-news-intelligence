@@ -47,6 +47,101 @@ export interface PredictionHistoryItem extends PredictResponse {
 
 export type ThemeMode = 'light' | 'dark';
 
+export type AppTab = 'single' | 'batch' | 'telemetry';
+
+export type BatchJobStatus = 'queued' | 'processing' | 'completed' | 'failed';
+
+export interface BatchSubmitRequest {
+  headlines: string[];
+  job_id?: string;
+}
+
+export interface BatchJobSubmitResponse {
+  job_id: string;
+  status: BatchJobStatus;
+  total_headlines: number;
+  created_at?: string;
+  idempotent_replay?: boolean;
+  queue_backend?: string;
+  message?: string;
+}
+
+export interface BatchPredictionItem {
+  index?: number;
+  headline: string;
+  predicted_category: NewsCategory;
+  confidence: number;
+  probabilities?: Record<NewsCategory, number>;
+  model_version?: string;
+}
+
+export interface BatchJobStatusResponse {
+  job_id: string;
+  status: BatchJobStatus;
+  total_headlines: number;
+  processed_headlines?: number;
+  attempts?: number;
+  created_at?: string;
+  updated_at?: string;
+  completed_at?: string | null;
+  model_version?: string | null;
+  queue_backend?: string;
+  s3_output_key?: string | null;
+  error?: string | null;
+  summary: Record<NewsCategory, number>;
+  results: BatchPredictionItem[];
+}
+
+export interface LatencyMetrics {
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms?: number;
+  avg_ms?: number;
+}
+
+export interface SloTargets {
+  p95_latency_ms: number;
+  max_error_rate: number;
+}
+
+export interface QueueMetrics {
+  backend?: string;
+  queued: number;
+  processing: number;
+  completed: number;
+  failed?: number;
+  dlq: number;
+  total_jobs?: number;
+}
+
+export interface MetricsResponse {
+  service?: string;
+  model_version?: string | null;
+  uptime_seconds?: number;
+  total_requests: number;
+  predict_requests_total?: number;
+  batch_jobs_total?: number;
+  error_count: number;
+  error_rate: number;
+  latency: LatencyMetrics;
+  slo_targets?: SloTargets;
+  category_distribution: Record<NewsCategory, number>;
+  total_predictions: number;
+  queue: QueueMetrics;
+  timestamp?: string;
+}
+
+export const SAMPLE_BATCH_HEADLINES: readonly string[] = [
+  'UN Security Council Convenes Emergency Session Over Red Sea Maritime Corridor',
+  'European Leaders Sign Joint Energy Security Accord at Brussels Summit',
+  'Olympic Marathon Champion Shatters World Record in Final Kilometer Sprint',
+  'Manchester United Secures Premier League Victory After Late Penalty Goal',
+  'Federal Reserve Signals Measured Rate Path Amid Resilient Quarterly Payroll Gains',
+  'Global Semiconductor Exports Surge as Cloud Infrastructure Spending Accelerates',
+  'Open-Weight Multimodal Transformer Cuts Edge Inference Latency by Half',
+  'NASA Launches Deep Space Telescope Equipped with Next-Generation Quantum Sensor',
+] as const;
+
 export interface SampleHeadline {
   category: NewsCategory;
   headline: string;

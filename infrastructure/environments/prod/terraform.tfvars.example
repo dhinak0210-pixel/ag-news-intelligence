@@ -1,0 +1,32 @@
+# Copy to terraform.tfvars before running prod plan/apply (do not commit tfvars).
+project_name                   = "ag-news-mlops"
+environment                    = "prod"
+aws_region                     = "ap-southeast-2"
+vpc_cidr                       = "10.20.0.0/16"
+enable_nat_gateway             = false
+enable_s3_gateway_endpoint     = true
+enable_interface_vpc_endpoints = true
+vpc_endpoint_subnet_count      = 2
+use_private_subnets            = true
+cpu                            = 512
+memory                         = 1024
+desired_count                  = 1
+image_tag                      = "prod-initial"
+image_tag_mutability           = "IMMUTABLE"
+ecr_max_image_count            = 25
+log_retention_days             = 30
+enable_container_insights      = true
+enable_autoscaling             = true
+github_repository              = "dhinak0210-pixel/ag-news-intelligence"
+create_oidc_provider           = false
+
+# Phase 2–7 Production Hardening & Orchestration Options
+enable_waf                    = true
+enable_secrets_manager        = false
+enable_cloudtrail             = false
+enable_guardduty              = false # Unsupported in New AWS Experience unless advanced features enabled
+enable_split_frontend_service = false
+enable_worker_service         = false
+create_worker_repository      = false
+enable_mlops_pipeline         = true  # $0.00/hr while idle
+enable_scheduled_retraining   = false

@@ -34,7 +34,8 @@ pnpm-debug.log*
 *.key
 
 # Datasets & Caches (keep compact trained artifacts in backend/models/ tracked)
-data/
+/data/
+!ml/data/
 datasets/
 *.csv
 *.tsv
@@ -51,6 +52,7 @@ datasets/
 *.tfstate.*
 *.tfvars
 *.tfvars.json
+backend.hcl
 *.tfplan
 crash.log
 crash.*.log

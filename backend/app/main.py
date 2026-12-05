@@ -7,22 +7,42 @@ from contextlib import asynccontextmanager
 import logging
 import os
 from pathlib import Path
+import time
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.trace import Status, StatusCode
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+from .batch_store import BatchStore, create_batch_store
 from .model_service import ModelNotLoadedError, ModelService
-from .schemas import HealthResponse, PredictRequest, PredictResponse
+from .schemas import (
+    BatchJobStatusResponse,
+    BatchJobSubmitResponse,
+    BatchPredictRequest,
+    HealthResponse,
+    MetricsResponse,
+    PredictRequest,
+    PredictResponse,
+)
+from .telemetry import TelemetryStore, create_tracer_provider, get_trace_id
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_ALLOWED_ORIGIN = "http://localhost:5173"
+DEFAULT_PREDICT_RATE_LIMIT = "30/minute"
 limiter = Limiter(key_func=get_remote_address)
+
+
+def get_predict_rate_limit() -> str:
+    """Return configured rate limit for POST /api/predict (defaults to 30/minute)."""
+    value = os.getenv("PREDICT_RATE_LIMIT", DEFAULT_PREDICT_RATE_LIMIT).strip()
+    return value or DEFAULT_PREDICT_RATE_LIMIT
 
 
 def parse_allowed_origins(allowed_origins: Sequence[str] | str | None = None) -> list[str]:
@@ -116,14 +136,33 @@ def _mount_frontend_spa(app: FastAPI, dist_dir: Path) -> None:
         )
 
 
+def _get_or_init_batch_store(
+    fastapi_app: FastAPI, batch_queue_dir: Path | str | None = None
+) -> BatchStore:
+    """Retrieve the configured batch store from app state or create one lazily."""
+    existing = getattr(fastapi_app.state, "batch_store", None)
+    if existing is not None:
+        return existing
+    created = create_batch_store(queue_dir=batch_queue_dir)
+    fastapi_app.state.batch_store = created
+    return created
+
+
 def create_app(
     *,
     model_dir: Path | str | None = None,
     frontend_dist_dir: Path | str | None = None,
     allowed_origins: Sequence[str] | str | None = None,
     limiter_instance: Limiter | None = None,
+    batch_store: BatchStore | None = None,
+    batch_queue_dir: Path | str | None = None,
+    telemetry_store: TelemetryStore | None = None,
+    tracer_provider: TracerProvider | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
+    active_telemetry = telemetry_store or TelemetryStore()
+    active_tracer_provider = tracer_provider or create_tracer_provider(set_global=False)
+    active_tracer = active_tracer_provider.get_tracer("ag-news-api")
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -138,8 +177,20 @@ def create_app(
         except ModelNotLoadedError as exc:
             logger.error("Model artifacts unavailable at startup: %s", exc)
         fastapi_app.state.model_service = service
+        fastapi_app.state.batch_store = (
+            batch_store
+            if batch_store is not None
+            else create_batch_store(queue_dir=batch_queue_dir)
+        )
         yield
         fastapi_app.state.model_service = None
+        if batch_store is None:
+            fastapi_app.state.batch_store = None
+        if hasattr(active_tracer_provider, "force_flush"):
+            try:
+                active_tracer_provider.force_flush(timeout_millis=1000)
+            except Exception:  # pragma: no cover - defensive flush
+                pass
 
     fastapi_app = FastAPI(
         title="AG News Classifier API",
@@ -150,7 +201,56 @@ def create_app(
 
     active_limiter = limiter_instance or limiter
     fastapi_app.state.limiter = active_limiter
+    fastapi_app.state.telemetry_store = active_telemetry
+    fastapi_app.state.tracer_provider = active_tracer_provider
+    fastapi_app.state.tracer = active_tracer
+    if batch_store is not None:
+        fastapi_app.state.batch_store = batch_store
     fastapi_app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+
+    @fastapi_app.middleware("http")
+    async def telemetry_middleware(request: Request, call_next) -> Response:
+        start_time = time.perf_counter()
+        span_name = f"{request.method} {request.url.path}"
+        with active_tracer.start_as_current_span(span_name) as span:
+            span.set_attribute("http.method", request.method)
+            span.set_attribute("http.target", request.url.path)
+            trace_id = get_trace_id(span)
+            try:
+                response = await call_next(request)
+            except Exception as exc:
+                duration_ms = (time.perf_counter() - start_time) * 1000.0
+                span.set_attribute("http.status_code", 500)
+                span.set_status(Status(StatusCode.ERROR, str(exc)))
+                span.record_exception(exc)
+                active_telemetry.record_request(
+                    path=request.url.path,
+                    method=request.method,
+                    status_code=500,
+                    duration_ms=duration_ms,
+                    trace_id=trace_id,
+                    category=getattr(request.state, "predicted_category", None),
+                )
+                raise
+
+            duration_ms = (time.perf_counter() - start_time) * 1000.0
+            category = getattr(request.state, "predicted_category", None)
+            span.set_attribute("http.status_code", response.status_code)
+            if category is not None:
+                span.set_attribute("ag_news.predicted_category", category)
+            if response.status_code >= 500:
+                span.set_status(Status(StatusCode.ERROR))
+
+            response.headers["X-Trace-Id"] = trace_id
+            active_telemetry.record_request(
+                path=request.url.path,
+                method=request.method,
+                status_code=response.status_code,
+                duration_ms=duration_ms,
+                trace_id=trace_id,
+                category=category,
+            )
+            return response
 
     fastapi_app.add_middleware(
         CORSMiddleware,
@@ -180,7 +280,7 @@ def create_app(
         tags=["Inference"],
         summary="Classify a news headline",
     )
-    @active_limiter.limit("30/minute")
+    @active_limiter.limit(get_predict_rate_limit)
     async def predict(
         request: Request,
         payload: PredictRequest,
@@ -202,7 +302,86 @@ def create_app(
                 detail="Model is unavailable because artifacts are not loaded.",
             ) from exc
 
+        request.state.predicted_category = result["predicted_category"]
+        telemetry: TelemetryStore | None = getattr(
+            request.app.state, "telemetry_store", None
+        )
+        if telemetry is not None:
+            telemetry.record_prediction(result["predicted_category"])
+
         return PredictResponse(**result)
+
+    @fastapi_app.post(
+        "/api/batch",
+        response_model=BatchJobSubmitResponse,
+        status_code=status.HTTP_202_ACCEPTED,
+        tags=["Batch"],
+        summary="Submit an asynchronous batch prediction job",
+    )
+    async def submit_batch(
+        request: Request,
+        payload: BatchPredictRequest,
+        response: Response,
+    ) -> BatchJobSubmitResponse:
+        store = _get_or_init_batch_store(
+            request.app, batch_queue_dir=batch_queue_dir
+        )
+        job_summary = store.submit_job(payload.headlines, job_id=payload.job_id)
+
+        if job_summary["idempotent_replay"]:
+            response.status_code = status.HTTP_200_OK
+        else:
+            response.status_code = status.HTTP_202_ACCEPTED
+            telemetry: TelemetryStore | None = getattr(
+                request.app.state, "telemetry_store", None
+            )
+            if telemetry is not None:
+                telemetry.record_batch_job()
+
+        return BatchJobSubmitResponse(**job_summary)
+
+    @fastapi_app.get(
+        "/api/batch/{job_id}",
+        response_model=BatchJobStatusResponse,
+        tags=["Batch"],
+        summary="Get status and results of a batch prediction job",
+    )
+    async def get_batch_status(
+        request: Request,
+        job_id: str,
+    ) -> BatchJobStatusResponse:
+        store = _get_or_init_batch_store(
+            request.app, batch_queue_dir=batch_queue_dir
+        )
+        job = store.get_job(job_id)
+        if job is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Batch job '{job_id}' not found.",
+            )
+        return BatchJobStatusResponse(**job)
+
+    @fastapi_app.get(
+        "/api/metrics",
+        response_model=MetricsResponse,
+        tags=["System"],
+        summary="Return operational metrics, SLO targets, and queue statistics",
+    )
+    async def metrics(request: Request) -> MetricsResponse:
+        service: ModelService | None = getattr(
+            request.app.state, "model_service", None
+        )
+        telemetry: TelemetryStore = getattr(
+            request.app.state, "telemetry_store", active_telemetry
+        )
+        store = _get_or_init_batch_store(
+            request.app, batch_queue_dir=batch_queue_dir
+        )
+        snapshot = telemetry.snapshot(
+            model_version=service.model_version if service is not None else None,
+            queue_stats=store.queue_stats(),
+        )
+        return MetricsResponse(**snapshot)
 
     dist_dir = resolve_frontend_dist_dir(frontend_dist_dir)
     if dist_dir.is_dir():

@@ -17,12 +17,16 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN groupadd --system appuser \
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system appuser \
     && useradd --system --gid appuser --no-create-home --shell /sbin/nologin appuser \
     && chown appuser:appuser /app
 
 COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir --no-compile -r requirements.txt \
+RUN pip install --no-cache-dir --no-compile --upgrade pip "wheel>=0.46.2" "setuptools>=82.0.0" \
+    && pip install --no-cache-dir --no-compile -r requirements.txt \
     && pip uninstall -y pandas pytest httpx pygments pluggy iniconfig httpcore tzdata python-dateutil \
     && find /usr/local/lib/python3.11/site-packages -type d \( -name '__pycache__' -o -name 'tests' -o -name 'test' \) -prune -exec rm -rf {} + \
     && rm -rf /root/.cache
