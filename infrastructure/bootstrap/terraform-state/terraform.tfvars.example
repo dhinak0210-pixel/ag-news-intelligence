@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars before running bootstrap plan/apply (do not commit tfvars).
+project_name               = "ag-news-mlops"
+aws_region                 = "ap-southeast-2"
+create_dynamodb_lock_table = false
+force_destroy              = false

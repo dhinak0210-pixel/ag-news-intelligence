@@ -1,0 +1,70 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: ./backend/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: "8000"
+      ALLOWED_ORIGINS: "http://localhost:3000,http://localhost:8080,http://localhost:5173"
+      BATCH_BACKEND: "local"
+      BATCH_QUEUE_DIR: "/data/batch"
+      PREDICT_RATE_LIMIT: "${PREDICT_RATE_LIMIT:-30/minute}"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - batch_data:/data/batch
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: ./worker/Dockerfile
+    environment:
+      PYTHONUNBUFFERED: "1"
+      BATCH_BACKEND: "local"
+      BATCH_QUEUE_DIR: "/data/batch"
+    volumes:
+      - batch_data:/data/batch
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:8080"
+    environment:
+      API_UPSTREAM: "http://api:8000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://127.0.0.1:8080/healthz || curl -fsS http://127.0.0.1:8080/healthz >/dev/null || exit 1",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  batch_data:

@@ -29,6 +29,7 @@ infrastructure
 experiments
 notebooks
 reports
+docs
 .playwright-cli
 playwright-report
 test-results

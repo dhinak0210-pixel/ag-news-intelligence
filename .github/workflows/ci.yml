@@ -56,6 +56,62 @@ jobs:
           print("Verified artifact prediction:", result)
           EOF
 
+  ml-test:
+    name: ML Pipeline & Drift Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "**/requirements.txt"
+
+      - name: Install ML test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          if [ -f ml/requirements.txt ]; then
+            pip install -r ml/requirements.txt
+          fi
+
+      - name: Run ML test suite
+        env:
+          PYTHONPATH: .
+        run: pytest -v ml/tests
+
+  worker-test:
+    name: Async Worker Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "**/requirements.txt"
+
+      - name: Install worker test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+          if [ -f worker/requirements.txt ]; then
+            pip install -r worker/requirements.txt
+          fi
+
+      - name: Run worker test suite
+        env:
+          PYTHONPATH: .
+        run: pytest -v worker/tests
+
   frontend-build:
     name: Frontend Lint & Build
     runs-on: ubuntu-latest
@@ -77,6 +133,34 @@ jobs:
           npm ci
           npm run lint
           npm run build
+
+  terraform-validate:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform 1.11
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+          terraform_wrapper: false
+
+      - name: Check Terraform formatting
+        working-directory: infrastructure
+        run: terraform fmt -check -recursive
+
+      - name: Validate bootstrap, dev, and prod stacks
+        working-directory: infrastructure
+        run: |
+          set -euo pipefail
+          for stack in bootstrap/terraform-state environments/dev environments/prod; do
+            echo "=== Validating ${stack} ==="
+            terraform -chdir="${stack}" init -backend=false -input=false -no-color
+            terraform -chdir="${stack}" validate -no-color
+          done
 
   docker-build:
     name: Docker Image Build Check
@@ -100,3 +184,70 @@ jobs:
           tags: ag-news-intelligence:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  security-scan:
+    name: IaC & Container Security Scan (Checkov + Trivy)
+    needs: [docker-build, terraform-validate]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 for Checkov
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run Checkov IaC scan on infrastructure/
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir checkov
+          # Skip multi-Region checks prohibited in the AWS New Experience (ap-southeast-2 single-Region):
+          #   CKV_AWS_144 (S3 cross-Region replication), CKV_AWS_67 (multi-Region CloudTrail)
+          checkov -d infrastructure \
+            --framework terraform \
+            --skip-check CKV_AWS_144,CKV_AWS_67 \
+            --compact \
+            --soft-fail \
+            --output cli \
+            --output github_failed_only > checkov-summary.md || true
+          cat checkov-summary.md >> "${GITHUB_STEP_SUMMARY}" || true
+          checkov -d infrastructure \
+            --framework terraform \
+            --skip-check CKV_AWS_144,CKV_AWS_67 \
+            --compact \
+            --soft-fail
+
+      - name: Run Trivy filesystem vulnerability scan (CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          format: "table"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Load cached CI Docker image for scanning
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: ag-news-intelligence:ci
+          cache-from: type=gha
+
+      - name: Run Trivy Docker image scan (CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "ag-news-intelligence:ci"
+          format: "table"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "0"
