@@ -261,12 +261,18 @@ def prepare_ag_news_splits(
         resolved_test, expected_rows=expected_test_rows
     )
 
-    train_texts, train_labels, val_texts, val_labels = create_stratified_split(
-        full_train_texts,
-        full_train_labels,
-        val_size=val_size,
-        random_state=random_state,
-    )
+    if val_size == 0:
+        train_texts = full_train_texts
+        train_labels = full_train_labels
+        val_texts: list[str] = []
+        val_labels = np.empty(0, dtype=np.int64)
+    else:
+        train_texts, train_labels, val_texts, val_labels = create_stratified_split(
+            full_train_texts,
+            full_train_labels,
+            val_size=val_size,
+            random_state=random_state,
+        )
 
     train_dist = compute_category_distribution(train_labels)
     val_dist = compute_category_distribution(val_labels)

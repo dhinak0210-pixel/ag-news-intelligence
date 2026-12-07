@@ -11,7 +11,7 @@ import pytest
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.main import app, create_app
+from app.main import app, create_app, get_client_ip
 from app.model_service import ModelNotLoadedError, ModelService, preprocess_text
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
@@ -347,3 +347,37 @@ def test_frontend_dist_mounting_and_spa_fallback(
         assert traversal_resp.status_code == 200
         assert "AG News SPA" in traversal_resp.text
         assert "root:" not in traversal_resp.text
+
+
+def test_rate_limit_isolates_clients_via_x_forwarded_for() -> None:
+    """Rate limiter extracts real client IP from X-Forwarded-For behind Render/ALB proxies."""
+    proxy_limiter = Limiter(key_func=get_client_ip)
+    proxy_app = create_app(limiter_instance=proxy_limiter)
+
+    with TestClient(proxy_app) as proxy_client:
+        client_a_headers = {"X-Forwarded-For": "203.0.113.10, 10.0.0.1"}
+        client_b_headers = {"X-Forwarded-For": "198.51.100.25, 10.0.0.1"}
+
+        for idx in range(30):
+            resp = proxy_client.post(
+                "/api/predict",
+                json={"headline": f"NASA launches orbital telescope mission {idx}"},
+                headers=client_a_headers,
+            )
+            assert resp.status_code == 200
+
+        blocked_a = proxy_client.post(
+            "/api/predict",
+            json={"headline": "NASA launches orbital telescope mission overflow"},
+            headers=client_a_headers,
+        )
+        assert blocked_a.status_code == 429
+
+        # Distinct client IP behind the same reverse proxy remains unthrottled.
+        allowed_b = proxy_client.post(
+            "/api/predict",
+            json={"headline": "Manchester United wins Premier League derby match"},
+            headers=client_b_headers,
+        )
+        assert allowed_b.status_code == 200
+        assert allowed_b.json()["predicted_category"] == "Sports"
