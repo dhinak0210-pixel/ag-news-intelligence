@@ -162,11 +162,40 @@ resource "aws_ecs_task_definition" "app" {
 
   container_definitions = jsonencode([
     {
+      name                   = "init-tmp"
+      image                  = "${var.ecr_repository_url}:${var.image_tag}"
+      essential              = false
+      user                   = "0"
+      readonlyRootFilesystem = true
+      command                = ["sh", "-c", "chmod 1777 /tmp"]
+      mountPoints = [
+        {
+          sourceVolume  = "tmp"
+          containerPath = "/tmp"
+          readOnly      = false
+        }
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.app.name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "ecs-init"
+        }
+      }
+    },
+    {
       name                   = "app"
       image                  = "${var.ecr_repository_url}:${var.image_tag}"
       essential              = true
       stopTimeout            = 60
       readonlyRootFilesystem = true
+      dependsOn = [
+        {
+          containerName = "init-tmp"
+          condition     = "SUCCESS"
+        }
+      ]
       mountPoints = [
         {
           sourceVolume  = "tmp"
@@ -316,11 +345,40 @@ resource "aws_ecs_task_definition" "worker" {
 
   container_definitions = jsonencode([
     {
+      name                   = "init-tmp"
+      image                  = "${coalesce(var.worker_ecr_repository_url, var.ecr_repository_url)}:${var.worker_image_tag}"
+      essential              = false
+      user                   = "0"
+      readonlyRootFilesystem = true
+      command                = ["sh", "-c", "chmod 1777 /tmp"]
+      mountPoints = [
+        {
+          sourceVolume  = "tmp"
+          containerPath = "/tmp"
+          readOnly      = false
+        }
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.worker[0].name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "worker-init"
+        }
+      }
+    },
+    {
       name                   = "worker"
       image                  = "${coalesce(var.worker_ecr_repository_url, var.ecr_repository_url)}:${var.worker_image_tag}"
       essential              = true
       stopTimeout            = 60
       readonlyRootFilesystem = true
+      dependsOn = [
+        {
+          containerName = "init-tmp"
+          condition     = "SUCCESS"
+        }
+      ]
       mountPoints = [
         {
           sourceVolume  = "tmp"
@@ -456,11 +514,50 @@ resource "aws_ecs_task_definition" "frontend" {
 
   container_definitions = jsonencode([
     {
+      name                   = "init-tmp"
+      image                  = "${coalesce(var.frontend_ecr_repository_url, var.ecr_repository_url)}:${var.frontend_image_tag}"
+      essential              = false
+      user                   = "0"
+      readonlyRootFilesystem = true
+      command                = ["sh", "-c", "chmod 1777 /tmp /var/cache/nginx /var/run"]
+      mountPoints = [
+        {
+          sourceVolume  = "tmp"
+          containerPath = "/tmp"
+          readOnly      = false
+        },
+        {
+          sourceVolume  = "nginx-cache"
+          containerPath = "/var/cache/nginx"
+          readOnly      = false
+        },
+        {
+          sourceVolume  = "nginx-run"
+          containerPath = "/var/run"
+          readOnly      = false
+        }
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.frontend[0].name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "frontend-init"
+        }
+      }
+    },
+    {
       name                   = "frontend"
       image                  = "${coalesce(var.frontend_ecr_repository_url, var.ecr_repository_url)}:${var.frontend_image_tag}"
       essential              = true
       stopTimeout            = 30
       readonlyRootFilesystem = true
+      dependsOn = [
+        {
+          containerName = "init-tmp"
+          condition     = "SUCCESS"
+        }
+      ]
       mountPoints = [
         {
           sourceVolume  = "tmp"

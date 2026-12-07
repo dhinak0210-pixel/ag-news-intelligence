@@ -27,7 +27,7 @@ RUN apt-get update \
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir --no-compile --upgrade pip "wheel>=0.46.2" "setuptools>=82.0.0" \
     && pip install --no-cache-dir --no-compile -r requirements.txt \
-    && pip uninstall -y pandas pytest httpx pygments pluggy iniconfig httpcore tzdata python-dateutil \
+    && pip uninstall -y pandas pytest httpx pygments pluggy iniconfig httpcore tzdata \
     && find /usr/local/lib/python3.11/site-packages -type d \( -name '__pycache__' -o -name 'tests' -o -name 'test' \) -prune -exec rm -rf {} + \
     && rm -rf /root/.cache
 

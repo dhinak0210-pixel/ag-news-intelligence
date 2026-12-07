@@ -563,3 +563,35 @@ def test_worker_aws_sqs_s3_paths_with_mocks(tmp_path: Path) -> None:
     assert failed_job["status"] == "failed"
     assert failed_job["attempts"] == 3
     assert "transient inference failure" in failed_job["error"]
+
+
+def test_worker_tolerates_unwritable_heartbeat_in_readonly_containers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AWS mode should not crash when Fargate readonlyRootFilesystem mounts non-writable /tmp."""
+    mock_sqs = MagicMock()
+    mock_s3 = MagicMock()
+    mock_sqs.receive_message.return_value = {"Messages": []}
+
+    def _deny_write(*_args, **_kwargs) -> None:
+        raise PermissionError(13, "Permission denied", "/tmp/.worker.tmp")
+
+    monkeypatch.setattr("worker.app.main.atomic_write_json", _deny_write)
+
+    worker = BatchWorker(
+        backend="aws",
+        sqs_queue_url="https://sqs.ap-southeast-2.amazonaws.com/123456789012/queue",
+        s3_bucket="test-bucket",
+        sqs_client=mock_sqs,
+        s3_client=mock_s3,
+        model_dir=MODELS_DIR,
+        heartbeat_file=tmp_path / "readonly" / "worker.healthy",
+        poll_interval_seconds=0.01,
+        sqs_wait_time_seconds=0,
+    )
+
+    stop_event = threading.Event()
+    stop_event.set()
+    worker.run_forever(stop_event=stop_event)
+    assert worker.run_once() is False
+    assert worker._heartbeat_warned is True

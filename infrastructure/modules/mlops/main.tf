@@ -145,12 +145,41 @@ resource "aws_ecs_task_definition" "retrain" {
 
   container_definitions = jsonencode([
     {
+      name                   = "init-tmp"
+      image                  = "${var.ecr_repository_url}:${var.retrain_image_tag}"
+      essential              = false
+      user                   = "0"
+      readonlyRootFilesystem = true
+      command                = ["sh", "-c", "chmod 1777 /tmp"]
+      mountPoints = [
+        {
+          sourceVolume  = "tmp"
+          containerPath = "/tmp"
+          readOnly      = false
+        }
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.retrain.name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "retrain-init"
+        }
+      }
+    },
+    {
       name                   = "retrain"
       image                  = "${var.ecr_repository_url}:${var.retrain_image_tag}"
       essential              = true
       stopTimeout            = 120
       readonlyRootFilesystem = true
-      command                = var.retrain_command
+      dependsOn = [
+        {
+          containerName = "init-tmp"
+          condition     = "SUCCESS"
+        }
+      ]
+      command = var.retrain_command
       mountPoints = [
         {
           sourceVolume  = "tmp"

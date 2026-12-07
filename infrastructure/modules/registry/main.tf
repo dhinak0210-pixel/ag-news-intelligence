@@ -101,6 +101,7 @@ resource "aws_ecr_lifecycle_policy" "worker" {
 
 # Optional dedicated ECR repository for Phase 2 split React/Nginx frontend image.
 resource "aws_ecr_repository" "frontend" {
+  #checkov:skip=CKV_AWS_136:Uses AES256 encryption to avoid paid KMS CMK fees in dev/sandbox.
   count = var.create_frontend_repository ? 1 : 0
 
   name                 = "${var.name_prefix}-frontend"

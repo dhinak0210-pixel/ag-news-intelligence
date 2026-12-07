@@ -152,6 +152,7 @@ class BatchWorker:
         self.max_receive_count = max(1, int(max_receive_count))
         self.processing_timeout_seconds = max(1.0, float(processing_timeout_seconds))
         self.last_outcome: dict[str, Any] | None = None
+        self._heartbeat_warned = False
 
     def _ensure_local_dirs(self) -> None:
         for directory in (
@@ -169,7 +170,7 @@ class BatchWorker:
             self.model_service.load()
 
     def write_heartbeat(self) -> None:
-        """Write or refresh the worker liveness heartbeat file."""
+        """Write or refresh the worker liveness heartbeat file when writable."""
         payload = {
             "status": "healthy",
             "pid": os.getpid(),
@@ -177,7 +178,16 @@ class BatchWorker:
             "model_loaded": self.model_service.is_loaded,
             "updated_at": utc_now_iso(),
         }
-        atomic_write_json(self.heartbeat_file, payload)
+        try:
+            atomic_write_json(self.heartbeat_file, payload)
+        except OSError as exc:
+            if not self._heartbeat_warned:
+                logger.warning(
+                    "Heartbeat file %s is not writable (%s); continuing without file heartbeat",
+                    self.heartbeat_file,
+                    exc,
+                )
+                self._heartbeat_warned = True
 
     def _recover_stale_local_processing(self) -> None:
         """Re-queue stale in-flight local messages left behind by crashed workers."""
@@ -566,7 +576,10 @@ class BatchWorker:
                 if not processed:
                     shutdown_event.wait(self.poll_interval_seconds)
         finally:
-            self.heartbeat_file.unlink(missing_ok=True)
+            try:
+                self.heartbeat_file.unlink(missing_ok=True)
+            except OSError:
+                pass
             logger.info("Batch worker stopped cleanly")
 
 
