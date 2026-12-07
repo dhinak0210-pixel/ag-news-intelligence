@@ -44,6 +44,7 @@ def test_health_endpoint_returns_loaded_model_and_metrics(client: TestClient) ->
     assert payload["model_version"] == METRICS_DATA["model_version"]
     assert payload["model_type"] == METRICS_DATA["model_type"]
     assert payload["classes"] == ["World", "Sports", "Business", "Sci/Tech"]
+    assert payload.get("git_commit") is None
 
     metrics = payload["metrics"]
     assert metrics["accuracy"] == pytest.approx(METRICS_DATA["metrics"]["accuracy"])
@@ -245,6 +246,10 @@ def test_predict_rate_limit_enforces_30_requests_per_minute() -> None:
         assert limited_resp.json() == {
             "detail": "Rate limit exceeded. Please wait a moment and try again."
         }
+        assert int(limited_resp.headers["Retry-After"]) >= 1
+        assert limited_resp.headers["X-RateLimit-Limit"] == "30"
+        assert limited_resp.headers["X-RateLimit-Remaining"] == "0"
+        assert "X-RateLimit-Reset" in limited_resp.headers
 
         # Confirm reset restores capacity cleanly.
         isolated_limiter.reset()
@@ -372,6 +377,7 @@ def test_rate_limit_isolates_clients_via_x_forwarded_for() -> None:
             headers=client_a_headers,
         )
         assert blocked_a.status_code == 429
+        assert int(blocked_a.headers["Retry-After"]) >= 1
 
         # Distinct client IP behind the same reverse proxy remains unthrottled.
         allowed_b = proxy_client.post(
@@ -381,3 +387,29 @@ def test_rate_limit_isolates_clients_via_x_forwarded_for() -> None:
         )
         assert allowed_b.status_code == 200
         assert allowed_b.json()["predicted_category"] == "Sports"
+
+
+def test_health_exposes_git_commit_and_default_rate_limit_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GET /api/health reflects RENDER_GIT_COMMIT/GIT_COMMIT and default limiter emits headers."""
+    monkeypatch.setenv("GIT_COMMIT", "abc1234")
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "render9999")
+    with TestClient(app) as test_client:
+        health_resp = test_client.get("/api/health")
+        assert health_resp.status_code == 200
+        assert health_resp.json()["git_commit"] == "render9999"
+
+        monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)
+        fallback_resp = test_client.get("/api/health")
+        assert fallback_resp.status_code == 200
+        assert fallback_resp.json()["git_commit"] == "abc1234"
+
+        pred_resp = test_client.post(
+            "/api/predict",
+            json={"headline": "Federal Reserve holds benchmark interest rates steady"},
+        )
+        assert pred_resp.status_code == 200
+        assert pred_resp.headers.get("X-RateLimit-Limit") == "30"
+        assert pred_resp.headers.get("X-RateLimit-Remaining") == "29"
+        assert "X-RateLimit-Reset" in pred_resp.headers

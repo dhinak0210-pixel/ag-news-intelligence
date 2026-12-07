@@ -58,10 +58,23 @@ def is_embedded_worker_enabled(explicit: bool | None = None) -> bool:
     """Return True when single-container in-process batch execution is enabled."""
     if explicit is not None:
         return explicit
-    return os.getenv("ENABLE_EMBEDDED_WORKER", "false").strip().lower() in _TRUTHY_ENV_VALUES
+    for env_name in ("ENABLE_EMBEDDED_WORKER", "ENABLE_IN_PROCESS_WORKER"):
+        raw = os.getenv(env_name)
+        if raw is not None and raw.strip():
+            return raw.strip().lower() in _TRUTHY_ENV_VALUES
+    return False
 
 
-limiter = Limiter(key_func=get_client_ip)
+def get_git_commit() -> str | None:
+    """Return deployed git commit SHA from environment variables, if present."""
+    commit = (
+        os.getenv("RENDER_GIT_COMMIT", "").strip()
+        or os.getenv("GIT_COMMIT", "").strip()
+    )
+    return commit or None
+
+
+limiter = Limiter(key_func=get_client_ip, headers_enabled=True)
 
 
 def get_predict_rate_limit() -> str:
@@ -106,7 +119,7 @@ def resolve_frontend_dist_dir(frontend_dist_dir: Path | str | None = None) -> Pa
 async def rate_limit_exceeded_handler(
     request: Request, exc: RateLimitExceeded
 ) -> JSONResponse:
-    """Return a clean JSON 429 response when a client exceeds the rate limit."""
+    """Return a clean JSON 429 response with Retry-After and rate-limit headers."""
     response = JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         content={"detail": "Rate limit exceeded. Please wait a moment and try again."},
@@ -114,7 +127,19 @@ async def rate_limit_exceeded_handler(
     limiter_obj = getattr(request.app.state, "limiter", None)
     view_rate_limit = getattr(request.state, "view_rate_limit", None)
     if limiter_obj is not None and view_rate_limit is not None:
-        response = limiter_obj._inject_headers(response, view_rate_limit)
+        if getattr(limiter_obj, "_headers_enabled", False):
+            response = limiter_obj._inject_headers(response, view_rate_limit)
+        else:
+            window_stats = limiter_obj.limiter.get_window_stats(
+                view_rate_limit[0], *view_rate_limit[1]
+            )
+            reset_in = 1 + window_stats[0]
+            response.headers["X-RateLimit-Limit"] = str(view_rate_limit[0].amount)
+            response.headers["X-RateLimit-Remaining"] = str(window_stats[1])
+            response.headers["X-RateLimit-Reset"] = str(reset_in)
+            response.headers["Retry-After"] = str(max(1, int(reset_in - time.time())))
+    if "Retry-After" not in response.headers:
+        response.headers["Retry-After"] = "60"
     return response
 
 
@@ -318,8 +343,12 @@ def create_app(
             request.app.state, "model_service", None
         )
         if service is None:
-            return HealthResponse(status="degraded", model_loaded=False)
-        return HealthResponse(**service.health_status())
+            return HealthResponse(
+                status="degraded",
+                model_loaded=False,
+                git_commit=get_git_commit(),
+            )
+        return HealthResponse(**service.health_status(), git_commit=get_git_commit())
 
     @fastapi_app.post(
         "/api/predict",
@@ -331,6 +360,7 @@ def create_app(
     async def predict(
         request: Request,
         payload: PredictRequest,
+        response: Response,
     ) -> PredictResponse:
         service: ModelService | None = getattr(
             request.app.state, "model_service", None
