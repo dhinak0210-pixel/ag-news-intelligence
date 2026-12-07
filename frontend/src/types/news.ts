@@ -26,6 +26,7 @@ export interface HealthResponse {
   model_type: string;
   classes: NewsCategory[];
   metrics: HealthMetrics | null;
+  git_commit?: string | null;
 }
 
 export interface PredictRequest {
