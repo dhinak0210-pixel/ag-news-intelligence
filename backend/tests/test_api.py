@@ -218,6 +218,12 @@ def test_app_handles_missing_artifacts_with_degraded_health_and_503_predict(
         assert health_body["classes"] == []
         assert health_body["metrics"] == {}
 
+        predict_response = test_client.post(
+            "/api/predict", json={"headline": "Apple launches M4 chip"}
+        )
+        assert predict_response.status_code == 503
+        assert "detail" in predict_response.json()
+
 
 def test_predict_rate_limit_enforces_30_requests_per_minute() -> None:
     """30 requests/minute succeed and the 31st returns HTTP 429 JSON."""
