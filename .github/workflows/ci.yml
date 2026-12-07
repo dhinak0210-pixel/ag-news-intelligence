@@ -220,7 +220,7 @@ jobs:
             --soft-fail
 
       - name: Run Trivy filesystem vulnerability scan (CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.30.0
         with:
           scan-type: "fs"
           scan-ref: "."
@@ -243,7 +243,7 @@ jobs:
           cache-from: type=gha
 
       - name: Run Trivy Docker image scan (CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.30.0
         with:
           scan-type: "image"
           image-ref: "ag-news-intelligence:ci"

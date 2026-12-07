@@ -140,7 +140,7 @@ jobs:
             --soft-fail
 
       - name: Pre-deploy Trivy filesystem scan (CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.30.0
         with:
           scan-type: "fs"
           scan-ref: "."
@@ -238,7 +238,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Pre-push Trivy Docker image scan (CRITICAL/HIGH)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.30.0
         with:
           scan-type: "image"
           image-ref: "${{ vars.ECR_REPOSITORY_URL }}:${{ inputs.environment || 'dev' }}-${{ github.sha }}"
