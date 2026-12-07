@@ -562,3 +562,35 @@ def test_embedded_local_worker_processes_batch_and_routes_poison_to_dlq(
         while time.monotonic() < dlq_deadline and not dlq_file.is_file():
             time.sleep(0.05)
         assert dlq_file.is_file()
+
+
+def test_in_process_worker_env_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ENABLE_IN_PROCESS_WORKER works as an opt-in alias for ENABLE_EMBEDDED_WORKER."""
+    monkeypatch.delenv("ENABLE_EMBEDDED_WORKER", raising=False)
+    monkeypatch.setenv("ENABLE_IN_PROCESS_WORKER", "true")
+    alias_app = create_app(
+        limiter_instance=Limiter(key_func=get_remote_address),
+        batch_queue_dir=tmp_path / "alias-queue",
+    )
+    with TestClient(alias_app) as alias_client:
+        assert alias_app.state.embedded_worker is not None
+        resp = alias_client.post(
+            "/api/batch",
+            json={
+                "job_id": "alias-worker-01",
+                "headlines": ["Apple launches new Neural Engine processor chip"],
+            },
+        )
+        assert resp.status_code == 202
+        deadline = time.monotonic() + 5.0
+        status_payload = None
+        while time.monotonic() < deadline:
+            poll = alias_client.get("/api/batch/alias-worker-01")
+            if poll.json()["status"] == "completed":
+                status_payload = poll.json()
+                break
+            time.sleep(0.05)
+        assert status_payload is not None
+        assert status_payload["processed_count"] == 1
