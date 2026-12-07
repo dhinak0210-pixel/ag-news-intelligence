@@ -19,7 +19,7 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from .batch_store import BatchStore, create_batch_store
+from .batch_store import BatchStore, EmbeddedBatchWorker, LocalBatchStore, create_batch_store
 from .model_service import ModelNotLoadedError, ModelService
 from .schemas import (
     BatchJobStatusResponse,
@@ -36,7 +36,32 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_ALLOWED_ORIGIN = "http://localhost:5173"
 DEFAULT_PREDICT_RATE_LIMIT = "30/minute"
-limiter = Limiter(key_func=get_remote_address)
+_TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
+
+
+def get_client_ip(request: Request) -> str:
+    """Resolve real client IP behind reverse proxies via X-Forwarded-For or X-Real-IP."""
+    forwarded_for = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded_for:
+        first_ip = forwarded_for.split(",", 1)[0].strip()
+        if first_ip:
+            return first_ip
+
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+
+    return get_remote_address(request)
+
+
+def is_embedded_worker_enabled(explicit: bool | None = None) -> bool:
+    """Return True when single-container in-process batch execution is enabled."""
+    if explicit is not None:
+        return explicit
+    return os.getenv("ENABLE_EMBEDDED_WORKER", "false").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+limiter = Limiter(key_func=get_client_ip)
 
 
 def get_predict_rate_limit() -> str:
@@ -158,11 +183,13 @@ def create_app(
     batch_queue_dir: Path | str | None = None,
     telemetry_store: TelemetryStore | None = None,
     tracer_provider: TracerProvider | None = None,
+    enable_embedded_worker: bool | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     active_telemetry = telemetry_store or TelemetryStore()
     active_tracer_provider = tracer_provider or create_tracer_provider(set_global=False)
     active_tracer = active_tracer_provider.get_tracer("ag-news-api")
+    embedded_worker_flag = is_embedded_worker_enabled(enable_embedded_worker)
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -177,20 +204,40 @@ def create_app(
         except ModelNotLoadedError as exc:
             logger.error("Model artifacts unavailable at startup: %s", exc)
         fastapi_app.state.model_service = service
-        fastapi_app.state.batch_store = (
+        active_store = (
             batch_store
             if batch_store is not None
             else create_batch_store(queue_dir=batch_queue_dir)
         )
-        yield
-        fastapi_app.state.model_service = None
-        if batch_store is None:
-            fastapi_app.state.batch_store = None
-        if hasattr(active_tracer_provider, "force_flush"):
-            try:
-                active_tracer_provider.force_flush(timeout_millis=1000)
-            except Exception:  # pragma: no cover - defensive flush
-                pass
+        fastapi_app.state.batch_store = active_store
+
+        embedded_worker: EmbeddedBatchWorker | None = None
+        if (
+            embedded_worker_flag
+            and isinstance(active_store, LocalBatchStore)
+            and service.is_loaded
+        ):
+            embedded_worker = EmbeddedBatchWorker(
+                store=active_store,
+                model_service=service,
+            )
+            embedded_worker.start()
+        fastapi_app.state.embedded_worker = embedded_worker
+
+        try:
+            yield
+        finally:
+            if embedded_worker is not None:
+                embedded_worker.stop()
+            fastapi_app.state.embedded_worker = None
+            fastapi_app.state.model_service = None
+            if batch_store is None:
+                fastapi_app.state.batch_store = None
+            if hasattr(active_tracer_provider, "force_flush"):
+                try:
+                    active_tracer_provider.force_flush(timeout_millis=1000)
+                except Exception:  # pragma: no cover - defensive flush
+                    pass
 
     fastapi_app = FastAPI(
         title="AG News Classifier API",
@@ -337,6 +384,11 @@ def create_app(
             )
             if telemetry is not None:
                 telemetry.record_batch_job()
+            embedded_worker: EmbeddedBatchWorker | None = getattr(
+                request.app.state, "embedded_worker", None
+            )
+            if embedded_worker is not None:
+                embedded_worker.notify()
 
         return BatchJobSubmitResponse(**job_summary)
 
