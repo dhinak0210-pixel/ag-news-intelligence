@@ -687,3 +687,41 @@ def test_cli_entrypoints_end_to_end(
     )
     assert rc_drift == 0
     assert drift_out.is_file()
+
+
+def test_deprecated_backend_train_shim_delegates_to_canonical_trainer(
+    tmp_path: Path,
+) -> None:
+    """backend.train delegates preprocessing and training cleanly to ml.training.train."""
+    import backend.train as legacy_train
+
+    assert legacy_train.preprocess_text("Wall Street#39;s rally <b>today</b>") == preprocess_text(
+        "Wall Street#39;s rally <b>today</b>"
+    )
+
+    train_csv, test_csv = _write_synthetic_ag_news_csvs(
+        tmp_path / "shim_data", train_per_class=16, test_per_class=6
+    )
+    shim_out = tmp_path / "shim_models"
+
+    with pytest.warns(DeprecationWarning, match="backend/train.py is deprecated"):
+        metrics_payload = legacy_train.train_and_evaluate(
+            model_dir=shim_out,
+            train_csv=train_csv,
+            test_csv=test_csv,
+            download_if_missing=False,
+            log_mlflow=False,
+        )
+
+    assert metrics_payload["train_samples"] == 64
+    assert metrics_payload["val_samples"] == 0
+    assert metrics_payload["test_samples"] == 24
+    assert (shim_out / "vectorizer.joblib").is_file()
+    assert (shim_out / "model.joblib").is_file()
+    assert (shim_out / "metrics.json").is_file()
+    assert not (shim_out / "eval_report.json").exists()
+
+    service = ModelService(model_dir=shim_out)
+    service.load()
+    assert service.is_loaded is True
+    assert service.predict("NASA launches new Mars rover")["predicted_category"] == "Sci/Tech"

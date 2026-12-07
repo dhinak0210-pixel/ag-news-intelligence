@@ -358,7 +358,7 @@ export function TelemetryPanel({ isActive, onAnnounce }: TelemetryPanelProps) {
                 </span>{' '}
                 predictions
                 {typeof metrics.batch_jobs_total === 'number'
-                  ? ` · ${metrics.batch_jobs_total.toLocaleString()} batch jobs`
+                  ? ` · ${metrics.batch_jobs_total.toLocaleString()} ${metrics.batch_jobs_total === 1 ? 'batch job' : 'batch jobs'}`
                   : ''}
               </p>
             </section>

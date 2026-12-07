@@ -105,6 +105,7 @@ export function HeadlineForm({
       onDismissApiError();
     }
     onHeadlineChange('');
+    onAnnounce('Headline cleared.');
     textareaRef.current?.focus();
   };
 
