@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -14,8 +15,11 @@ import threading
 from typing import Any, Protocol
 import uuid
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_BATCH_QUEUE_DIR = "/tmp/ag-news-batch"
 JOB_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{4,64}$")
+MAX_BATCH_ATTEMPTS = 3
 
 
 def utc_now_iso() -> str:
@@ -222,6 +226,241 @@ class LocalBatchStore:
             "dlq": len(list(self.dlq_dir.glob("*.json"))),
             "total_jobs": len(list(self.jobs_dir.glob("*.json"))),
         }
+
+    def process_next_job(
+        self,
+        model_service: Any,
+        *,
+        max_attempts: int = MAX_BATCH_ATTEMPTS,
+    ) -> bool:
+        """Claim and execute at most one pending local batch job using model_service."""
+        if model_service is None or not getattr(model_service, "is_loaded", False):
+            return False
+
+        self._ensure_dirs()
+        candidates = sorted(
+            (p for p in self.pending_dir.glob("*.json") if not p.name.startswith(".")),
+            key=lambda p: (p.stat().st_mtime, p.name),
+        )
+        if not candidates:
+            return False
+
+        claimed_file: Path | None = None
+        for candidate in candidates:
+            target = self.processing_dir / candidate.name
+            try:
+                os.replace(candidate, target)
+                claimed_file = target
+                break
+            except FileNotFoundError:
+                continue
+
+        if claimed_file is None:
+            return False
+
+        fallback_job_id = claimed_file.stem
+        try:
+            message = json.loads(claimed_file.read_text(encoding="utf-8"))
+            job_id = str(message["job_id"])
+            raw_headlines = message.get("headlines", [])
+            if not isinstance(raw_headlines, list):
+                raise TypeError("headlines must be a JSON array")
+            headlines = [str(item) for item in raw_headlines]
+            msg_attempt = int(message.get("attempt", 1))
+        except Exception as exc:
+            now = utc_now_iso()
+            error_reason = f"Malformed queue message ({type(exc).__name__}: {exc})"
+            dlq_path = self.dlq_dir / f"{fallback_job_id}.json"
+            atomic_write_json(
+                claimed_file,
+                {
+                    "job_id": fallback_job_id,
+                    "attempt": 1,
+                    "attempts": 1,
+                    "error": error_reason,
+                    "failed_at": now,
+                },
+            )
+            os.replace(claimed_file, dlq_path)
+            job_path = self.jobs_dir / f"{fallback_job_id}.json"
+            if job_path.is_file():
+                record = json.loads(job_path.read_text(encoding="utf-8"))
+                record.update(
+                    {
+                        "status": "failed",
+                        "attempts": max(1, int(record.get("attempts", 0))),
+                        "error": error_reason,
+                        "updated_at": now,
+                    }
+                )
+                atomic_write_json(job_path, record)
+            return True
+
+        job_path = self.jobs_dir / f"{job_id}.json"
+        completed_path = self.completed_dir / f"{job_id}.json"
+        if job_path.is_file():
+            job_record = json.loads(job_path.read_text(encoding="utf-8"))
+        else:
+            now = utc_now_iso()
+            job_record = {
+                "job_id": job_id,
+                "status": "queued",
+                "total_headlines": len(headlines),
+                "processed_count": 0,
+                "attempts": 0,
+                "created_at": now,
+                "updated_at": now,
+                "error": None,
+                "category_counts": {},
+            }
+
+        if job_record.get("status") == "completed" or completed_path.is_file():
+            claimed_file.unlink(missing_ok=True)
+            return True
+
+        attempts = max(int(job_record.get("attempts", 0)) + 1, msg_attempt)
+        job_record["status"] = "processing"
+        job_record["attempts"] = attempts
+        job_record["updated_at"] = utc_now_iso()
+        atomic_write_json(job_path, job_record)
+
+        try:
+            results = model_service.predict_batch(headlines)
+            ordered_labels = list(
+                getattr(model_service, "classes", [])
+                or ("World", "Sports", "Business", "Sci/Tech")
+            )
+            category_counts: dict[str, int] = {label: 0 for label in ordered_labels}
+            for item in results:
+                category = item["predicted_category"]
+                category_counts[category] = category_counts.get(category, 0) + 1
+
+            now = utc_now_iso()
+            batch_output = {
+                "job_id": job_id,
+                "model_version": str(
+                    getattr(model_service, "model_version", None) or "unknown"
+                ),
+                "category_counts": category_counts,
+                "results": results,
+                "completed_at": now,
+            }
+            atomic_write_json(completed_path, batch_output)
+            job_record.update(
+                {
+                    "status": "completed",
+                    "processed_count": len(results),
+                    "attempts": attempts,
+                    "category_counts": category_counts,
+                    "error": None,
+                    "updated_at": now,
+                }
+            )
+            atomic_write_json(job_path, job_record)
+            claimed_file.unlink(missing_ok=True)
+            return True
+        except Exception as exc:
+            error_reason = f"{type(exc).__name__}: {exc}"
+            now = utc_now_iso()
+            if attempts >= max_attempts:
+                atomic_write_json(
+                    self.dlq_dir / f"{job_id}.json",
+                    {
+                        "job_id": job_id,
+                        "attempt": attempts,
+                        "attempts": attempts,
+                        "headlines": headlines,
+                        "error": error_reason,
+                        "failed_at": now,
+                    },
+                )
+                claimed_file.unlink(missing_ok=True)
+                job_record.update(
+                    {
+                        "status": "failed",
+                        "attempts": attempts,
+                        "error": error_reason,
+                        "updated_at": now,
+                    }
+                )
+            else:
+                atomic_write_json(
+                    claimed_file,
+                    {
+                        "job_id": job_id,
+                        "attempt": attempts + 1,
+                        "headlines": headlines,
+                        "last_error": error_reason,
+                    },
+                )
+                os.replace(claimed_file, self.pending_dir / f"{job_id}.json")
+                job_record.update(
+                    {
+                        "status": "queued",
+                        "attempts": attempts,
+                        "error": error_reason,
+                        "updated_at": now,
+                    }
+                )
+            atomic_write_json(job_path, job_record)
+            return True
+
+
+class EmbeddedBatchWorker:
+    """In-process background daemon draining LocalBatchStore when no standalone worker runs."""
+
+    def __init__(
+        self,
+        *,
+        store: LocalBatchStore,
+        model_service: Any,
+        poll_interval_seconds: float = 0.25,
+    ) -> None:
+        self._store = store
+        self._model_service = model_service
+        self._poll_interval = max(0.05, float(poll_interval_seconds))
+        self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        """Start the background daemon thread if not already running."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._run_loop,
+            name="ag-news-embedded-batch-worker",
+            daemon=True,
+        )
+        self._thread.start()
+        logger.info("Started embedded in-process local batch worker.")
+
+    def notify(self) -> None:
+        """Wake the worker immediately after a new job is enqueued."""
+        self._wake_event.set()
+
+    def stop(self, timeout: float = 2.0) -> None:
+        """Signal the worker loop to exit and wait up to timeout seconds."""
+        self._stop_event.set()
+        self._wake_event.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+        self._thread = None
+
+    def _run_loop(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                processed = self._store.process_next_job(self._model_service)
+            except Exception:  # pragma: no cover - defensive guard for background thread
+                logger.exception("Embedded batch worker iteration failed.")
+                processed = False
+
+            if processed:
+                continue
+
+            self._wake_event.wait(timeout=self._poll_interval)
+            self._wake_event.clear()
 
 
 class AwsBatchStore:

@@ -72,8 +72,8 @@ aws sts get-caller-identity --profile next-big-thing
 ```bash
 # 1. One-time interactive profile setup:
 #    - Enter your AWS IAM Identity Center start URL
-#    - SSO region: ap-south-1
-#    - CLI default region: ap-south-1
+#    - SSO region: ap-southeast-2 (selected Region for Next Big Thing)
+#    - CLI default region: ap-southeast-2
 #    - Profile name: ag-news-dev
 aws configure sso --profile ag-news-dev
 

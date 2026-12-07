@@ -7,6 +7,7 @@ import io
 import json
 import logging
 from pathlib import Path
+import time
 from unittest.mock import MagicMock
 
 from botocore.exceptions import ClientError
@@ -506,3 +507,58 @@ def test_batch_store_backend_selection_and_aws_mock_roundtrip(
         "pending": 4,
         "processing": 1,
     }
+
+
+def test_embedded_local_worker_processes_batch_and_routes_poison_to_dlq(
+    tmp_path: Path,
+) -> None:
+    """In-process EmbeddedBatchWorker completes queued local jobs on single-container hosts."""
+    queue_dir = tmp_path / "embedded-queue"
+    embedded_app = create_app(
+        limiter_instance=Limiter(key_func=get_remote_address),
+        batch_queue_dir=queue_dir,
+        enable_embedded_worker=True,
+    )
+
+    with TestClient(embedded_app) as embedded_client:
+        submit_resp = embedded_client.post(
+            "/api/batch",
+            json={
+                "job_id": "embedded-batch-01",
+                "headlines": [
+                    "UN Security Council convenes emergency talks in Geneva",
+                    "Manchester United wins Premier League match after late goal",
+                ],
+            },
+        )
+        assert submit_resp.status_code == 202
+
+        final_body = None
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            poll = embedded_client.get("/api/batch/embedded-batch-01")
+            assert poll.status_code == 200
+            candidate = poll.json()
+            if candidate["status"] == "completed":
+                final_body = candidate
+                break
+            time.sleep(0.05)
+
+        assert final_body is not None
+        assert final_body["processed_count"] == 2
+        assert [row["predicted_category"] for row in final_body["results"]] == [
+            "World",
+            "Sports",
+        ]
+        assert final_body["category_counts"]["World"] == 1
+        assert final_body["category_counts"]["Sports"] == 1
+
+        # Verify malformed queue message moves cleanly to DLQ without crashing thread.
+        poison_file = queue_dir / "pending" / "poison-embedded-01.json"
+        poison_file.write_text("{not-valid-json", encoding="utf-8")
+        embedded_app.state.embedded_worker.notify()
+        dlq_file = queue_dir / "dlq" / "poison-embedded-01.json"
+        dlq_deadline = time.monotonic() + 5.0
+        while time.monotonic() < dlq_deadline and not dlq_file.is_file():
+            time.sleep(0.05)
+        assert dlq_file.is_file()

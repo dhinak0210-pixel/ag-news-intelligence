@@ -8,6 +8,8 @@ services:
     environment:
       PORT: "8000"
       ALLOWED_ORIGINS: "http://localhost:8000"
+      BATCH_BACKEND: "local"
+      ENABLE_EMBEDDED_WORKER: "true"
     healthcheck:
       test:
         [

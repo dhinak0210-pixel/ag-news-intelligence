@@ -938,10 +938,7 @@ export function BatchPanel({ onAnnounce }: BatchPanelProps) {
                         <td className="px-3.5 py-3 align-top font-mono text-xs tabular-nums text-stone-500 dark:text-zinc-400">
                           {(item.index ?? idx) + 1}
                         </td>
-                        <td
-                          style={{ overflowWrap: 'anywhere' }}
-                          className="max-w-xl px-3.5 py-3 align-top text-sm leading-relaxed text-stone-900 dark:text-zinc-100"
-                        >
+                        <td className="min-w-[180px] max-w-xl break-words px-3.5 py-3 align-top text-sm leading-relaxed text-stone-900 dark:text-zinc-100">
                           {item.headline}
                         </td>
                         <td className="px-3.5 py-3 align-top whitespace-nowrap">

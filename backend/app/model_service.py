@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import html
 import json
 import os
@@ -152,15 +153,8 @@ class ModelService:
         self._label_mapping = label_mapping
         self._loaded = True
 
-    def predict(self, headline: str) -> dict[str, Any]:
-        """Classify a single news headline and return category and class probabilities."""
-        if not self._loaded or self._vectorizer is None or self._model is None:
-            raise ModelNotLoadedError("Model artifacts are not loaded.")
-
-        cleaned = preprocess_text(headline)
-        features = self._vectorizer.transform([cleaned])
-        raw_probs = self._model.predict_proba(features)[0]
-
+    def _format_prediction(self, headline: str, raw_probs: Any) -> dict[str, Any]:
+        """Format raw model probability vector into a validated prediction payload."""
         raw_by_label: dict[str, float] = {}
         for cls_id, prob in zip(self._model.classes_, raw_probs):
             label = self._label_mapping[str(int(cls_id))]
@@ -186,6 +180,28 @@ class ModelService:
             "probabilities": probabilities,
             "model_version": str(self.model_version or "unknown"),
         }
+
+    def predict(self, headline: str) -> dict[str, Any]:
+        """Classify a single news headline and return category and class probabilities."""
+        return self.predict_batch([headline])[0]
+
+    def predict_batch(self, headlines: Sequence[str]) -> list[dict[str, Any]]:
+        """Classify a sequence of headlines with a single vectorized TF-IDF pass."""
+        if not self._loaded or self._vectorizer is None or self._model is None:
+            raise ModelNotLoadedError("Model artifacts are not loaded.")
+
+        headline_list = list(headlines)
+        if not headline_list:
+            return []
+
+        cleaned_list = [preprocess_text(item) for item in headline_list]
+        features = self._vectorizer.transform(cleaned_list)
+        probs_matrix = self._model.predict_proba(features)
+
+        return [
+            self._format_prediction(headline, raw_probs)
+            for headline, raw_probs in zip(headline_list, probs_matrix)
+        ]
 
     def health_status(self) -> dict[str, Any]:
         """Return a structured summary of model load status and evaluation metrics."""

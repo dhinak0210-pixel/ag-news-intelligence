@@ -12,3 +12,9 @@ services:
         value: "1"
       - key: PYTHONDONTWRITEBYTECODE
         value: "1"
+      - key: ALLOWED_ORIGINS
+        value: "https://ag-news-intelligence.onrender.com"
+      - key: BATCH_BACKEND
+        value: "local"
+      - key: ENABLE_EMBEDDED_WORKER
+        value: "true"

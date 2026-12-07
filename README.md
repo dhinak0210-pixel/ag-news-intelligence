@@ -206,8 +206,8 @@ docker compose up --build
 python3.11 -m venv backend/.venv
 backend/.venv/bin/pip install -r backend/requirements.txt
 
-# Optional: retrain and regenerate backend/models/*
-backend/.venv/bin/python backend/train.py
+# Optional: retrain via canonical MLOps module (backend/train.py is a deprecated shim)
+PYTHONPATH=. ml/.venv/bin/python -m ml.training.train --val-size 0 --model-version 1.0.0 --allow-production-write --output-dir backend/models
 
 # Run FastAPI server
 cd backend
@@ -241,7 +241,7 @@ cd frontend && npm run lint && npm run build
    - **Runtime:** `docker` (`./Dockerfile`)
    - **Plan:** `free` (512 MB RAM)
    - **Health Check:** `/api/health`
-4. Optional environment variable: set `ALLOWED_ORIGINS` only if a separate frontend domain will call the API (not required for the single-container deployment because FastAPI serves `frontend/dist` on the same origin).
+4. Environment variables pre-configured in `render.yaml`: sets `ALLOWED_ORIGINS=https://ag-news-intelligence.onrender.com`, `BATCH_BACKEND=local`, and `ENABLE_EMBEDDED_WORKER=true` (while `Dockerfile` runs `uvicorn --proxy-headers --forwarded-allow-ips='*'`) so both single predictions and async batch jobs work out of the box on Render's single-container Free Tier.
 5. **Free-tier cold starts:** Render Free Web Services sleep after 15 minutes of inactivity and take ~45–60 seconds on the first request to wake up. Open `/api/health` shortly before a live demo or monitor `/api/health` every 14 minutes.
 
 ---
@@ -300,21 +300,21 @@ Modular Terraform configuration (`Terraform >= 1.10`) and a passwordless GitHub 
 │   │   ├── model_service.py        # Preprocessing, artifact loading, prediction logic
 │   │   └── schemas.py              # Pydantic v2 request/response models
 │   ├── models/                     # Committed TF-IDF + LogisticRegression baseline artifacts (0.38 MB)
-│   ├── tests/                      # 44 API, validation, rate-limit, batch, telemetry & OTel tests
+│   ├── tests/                      # 46 API, validation, proxy rate-limit, batch, embedded-worker & OTel tests
 │   ├── requirements.txt            # Pinned Python dependencies
-│   └── train.py                    # Reproducible baseline training & evaluation script
+│   └── train.py                    # Deprecated shim delegating to ml.training.train
 ├── worker/
 │   ├── Dockerfile                  # Standalone batch worker container (MODEL_DIR=/app/models)
 │   ├── app/                        # BatchWorker polling local queue or AWS SQS+S3 with 3-retry & DLQ
-│   ├── tests/                      # 7 worker retry, idempotency, chaos & SQS/S3 mock tests
+│   ├── tests/                      # 8 worker retry, idempotency, chaos, readonly-container & SQS/S3 mock tests
 │   └── requirements.txt
 ├── ml/
 │   ├── data/                       # AG News split/digest loader & S3 sync
-│   ├── training/                   # MLflow-tracked candidate training (ml.training.train)
+│   ├── training/                   # Canonical MLflow-tracked training (ml.training.train)
 │   ├── evaluation/                 # Fixed holdout evaluation, p50/p95 latency & artifact size
 │   ├── registry/                   # Candidate-vs-production non-regression promotion gate
 │   ├── monitoring/                 # PSI / TVD category drift & OOV vocabulary monitor
-│   └── tests/                      # 12 offline ML pipeline unit tests
+│   └── tests/                      # 13 offline ML pipeline & deprecation-shim unit tests
 ├── frontend/
 │   ├── Dockerfile                  # Multi-stage Node 22 -> unprivileged Nginx (:8080, API reverse proxy)
 │   ├── nginx.conf.template         # /api/* proxy + SPA fallback + /healthz
