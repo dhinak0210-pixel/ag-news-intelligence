@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+import hmac
 import logging
 import os
 from pathlib import Path
@@ -19,7 +20,13 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from .batch_store import BatchStore, EmbeddedBatchWorker, LocalBatchStore, create_batch_store
+from .batch_store import (
+    BatchStore,
+    EmbeddedBatchWorker,
+    LocalBatchStore,
+    S3BatchStore,
+    create_batch_store,
+)
 from .model_service import ModelNotLoadedError, ModelService
 from .schemas import (
     BatchJobStatusResponse,
@@ -36,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_ALLOWED_ORIGIN = "http://localhost:5173"
 DEFAULT_PREDICT_RATE_LIMIT = "30/minute"
+ORIGIN_VERIFY_HEADER = "x-origin-verify"
 _TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
 
 
@@ -63,6 +71,23 @@ def is_embedded_worker_enabled(explicit: bool | None = None) -> bool:
         if raw is not None and raw.strip():
             return raw.strip().lower() in _TRUTHY_ENV_VALUES
     return False
+
+
+def is_inline_batch_enabled(explicit: bool | None = None) -> bool:
+    """Return True when /api/batch should finish local jobs synchronously (serverless mode)."""
+    if explicit is not None:
+        return explicit
+    raw = os.getenv("ENABLE_INLINE_BATCH")
+    if raw is not None and raw.strip():
+        return raw.strip().lower() in _TRUTHY_ENV_VALUES
+    return False
+
+
+def get_origin_verify_token(explicit: str | None = None) -> str:
+    """Return shared CloudFront->Lambda origin verification secret when configured."""
+    if explicit is not None:
+        return explicit.strip()
+    return os.getenv("ORIGIN_VERIFY_TOKEN", "").strip()
 
 
 def get_git_commit() -> str | None:
@@ -209,12 +234,15 @@ def create_app(
     telemetry_store: TelemetryStore | None = None,
     tracer_provider: TracerProvider | None = None,
     enable_embedded_worker: bool | None = None,
+    enable_inline_batch: bool | None = None,
+    origin_verify_token: str | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     active_telemetry = telemetry_store or TelemetryStore()
     active_tracer_provider = tracer_provider or create_tracer_provider(set_global=False)
     active_tracer = active_tracer_provider.get_tracer("ag-news-api")
     embedded_worker_flag = is_embedded_worker_enabled(enable_embedded_worker)
+    inline_batch_flag = is_inline_batch_enabled(enable_inline_batch)
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
@@ -332,6 +360,34 @@ def create_app(
         allow_headers=["*"],
     )
 
+    @fastapi_app.middleware("http")
+    async def security_and_origin_middleware(request: Request, call_next) -> Response:
+        expected_token = get_origin_verify_token(origin_verify_token)
+        if expected_token:
+            provided_token = request.headers.get(ORIGIN_VERIFY_HEADER, "")
+            if not hmac.compare_digest(provided_token, expected_token):
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={
+                        "detail": "Forbidden: missing or invalid origin verification header."
+                    },
+                )
+        response = await call_next(request)
+        if (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        ):
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault(
+            "Referrer-Policy", "strict-origin-when-cross-origin"
+        )
+        return response
+
     @fastapi_app.get(
         "/api/health",
         response_model=HealthResponse,
@@ -403,7 +459,21 @@ def create_app(
         store = _get_or_init_batch_store(
             request.app, batch_queue_dir=batch_queue_dir
         )
-        job_summary = store.submit_job(payload.headlines, job_id=payload.job_id)
+        service: ModelService | None = getattr(
+            request.app.state, "model_service", None
+        )
+
+        if isinstance(store, S3BatchStore):
+            if service is None or not service.is_loaded:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Model is unavailable because artifacts are not loaded.",
+                )
+            job_summary = store.submit_and_process_job(
+                payload.headlines, service, job_id=payload.job_id
+            )
+        else:
+            job_summary = store.submit_job(payload.headlines, job_id=payload.job_id)
 
         if job_summary["idempotent_replay"]:
             response.status_code = status.HTTP_200_OK
@@ -414,11 +484,22 @@ def create_app(
             )
             if telemetry is not None:
                 telemetry.record_batch_job()
-            embedded_worker: EmbeddedBatchWorker | None = getattr(
-                request.app.state, "embedded_worker", None
-            )
-            if embedded_worker is not None:
-                embedded_worker.notify()
+            if (
+                inline_batch_flag
+                and isinstance(store, LocalBatchStore)
+                and service is not None
+                and service.is_loaded
+            ):
+                store.process_next_job(service)
+                completed = store.get_job(job_summary["job_id"])
+                if completed is not None:
+                    job_summary["status"] = completed["status"]
+            else:
+                embedded_worker: EmbeddedBatchWorker | None = getattr(
+                    request.app.state, "embedded_worker", None
+                )
+                if embedded_worker is not None:
+                    embedded_worker.notify()
 
         return BatchJobSubmitResponse(**job_summary)
 

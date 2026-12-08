@@ -16,8 +16,13 @@ import pytest
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.batch_store import AwsBatchStore, LocalBatchStore, create_batch_store
-from app.main import create_app
+from app.batch_store import (
+    AwsBatchStore,
+    LocalBatchStore,
+    S3BatchStore,
+    create_batch_store,
+)
+from app.main import app, create_app
 from app.telemetry import TelemetryStore, create_tracer_provider
 
 MODELS_DIR = Path(__file__).resolve().parents[1] / "models"
@@ -594,3 +599,123 @@ def test_in_process_worker_env_alias(
             time.sleep(0.05)
         assert status_payload is not None
         assert status_payload["processed_count"] == 1
+
+
+def test_s3_batch_store_inline_execution_and_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S3BatchStore executes serverless batch jobs inline and persists durable S3 state."""
+    mock_s3 = MagicMock()
+    s3_objects: dict[str, bytes] = {}
+
+    def fake_put_object(*, Bucket: str, Key: str, Body: bytes, **_kwargs):
+        s3_objects[Key] = Body
+        return {}
+
+    def fake_get_object(*, Bucket: str, Key: str):
+        if Key not in s3_objects:
+            raise ClientError(
+                {"Error": {"Code": "NoSuchKey", "Message": "Not found"}},
+                "GetObject",
+            )
+        return {"Body": io.BytesIO(s3_objects[Key])}
+
+    mock_s3.put_object.side_effect = fake_put_object
+    mock_s3.get_object.side_effect = fake_get_object
+
+    monkeypatch.delenv("SQS_QUEUE_URL", raising=False)
+    monkeypatch.setenv("MODEL_S3_BUCKET", "ag-news-serverless-test")
+    monkeypatch.setenv("BATCH_BACKEND", "auto")
+
+    s3_store = create_batch_store(s3_client=mock_s3)
+    assert isinstance(s3_store, S3BatchStore)
+
+    s3_app = create_app(
+        limiter_instance=Limiter(key_func=get_remote_address),
+        batch_store=s3_store,
+    )
+    with TestClient(s3_app) as client:
+        submit_resp = client.post(
+            "/api/batch",
+            json={
+                "job_id": "s3-inline-01",
+                "headlines": [
+                    "Apple launches M4 Neural Engine chip",
+                    "Manchester United wins Premier League derby",
+                ],
+            },
+        )
+        assert submit_resp.status_code == 202
+        submit_body = submit_resp.json()
+        assert submit_body["job_id"] == "s3-inline-01"
+        assert submit_body["status"] == "completed"
+        assert submit_body["idempotent_replay"] is False
+
+        status_resp = client.get("/api/batch/s3-inline-01")
+        assert status_resp.status_code == 200
+        status_body = status_resp.json()
+        assert status_body["status"] == "completed"
+        assert status_body["processed_count"] == 2
+        assert status_body["attempts"] == 1
+        assert [row["predicted_category"] for row in status_body["results"]] == [
+            "Sci/Tech",
+            "Sports",
+        ]
+
+        replay_resp = client.post(
+            "/api/batch",
+            json={
+                "job_id": "s3-inline-01",
+                "headlines": ["Ignored duplicate headline"],
+            },
+        )
+        assert replay_resp.status_code == 200
+        assert replay_resp.json()["idempotent_replay"] is True
+        assert replay_resp.json()["status"] == "completed"
+
+        metrics_resp = client.get("/api/metrics")
+        assert metrics_resp.status_code == 200
+        assert metrics_resp.json()["queue"] == {
+            "backend": "s3",
+            "pending": 0,
+            "processing": 0,
+        }
+
+    # Missing model fails cleanly with 503 when S3 inline mode is active.
+    degraded_s3_app = create_app(
+        model_dir=tmp_path / "missing-models",
+        limiter_instance=Limiter(key_func=get_remote_address),
+        batch_store=s3_store,
+    )
+    with TestClient(degraded_s3_app) as degraded_client:
+        err_resp = degraded_client.post(
+            "/api/batch",
+            json={"job_id": "s3-degraded-01", "headlines": ["Apple launches M4 chip"]},
+        )
+        assert err_resp.status_code == 503
+
+
+def test_enable_inline_batch_completes_local_job_synchronously(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ENABLE_INLINE_BATCH=true processes local batch jobs inline within POST /api/batch."""
+    monkeypatch.setenv("ENABLE_INLINE_BATCH", "true")
+    inline_app = create_app(
+        limiter_instance=Limiter(key_func=get_remote_address),
+        batch_queue_dir=tmp_path / "inline-queue",
+    )
+    with TestClient(inline_app) as client:
+        resp = client.post(
+            "/api/batch",
+            json={
+                "job_id": "inline-local-01",
+                "headlines": ["Federal Reserve raises benchmark interest rates"],
+            },
+        )
+        assert resp.status_code == 202
+        assert resp.json()["status"] == "completed"
+
+        fetched = client.get("/api/batch/inline-local-01")
+        assert fetched.status_code == 200
+        assert fetched.json()["processed_count"] == 1
+        assert fetched.json()["results"][0]["predicted_category"] == "Business"

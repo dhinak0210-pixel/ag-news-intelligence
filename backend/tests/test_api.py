@@ -413,3 +413,89 @@ def test_health_exposes_git_commit_and_default_rate_limit_headers(
         assert pred_resp.headers.get("X-RateLimit-Limit") == "30"
         assert pred_resp.headers.get("X-RateLimit-Remaining") == "29"
         assert "X-RateLimit-Reset" in pred_resp.headers
+
+
+def test_origin_verify_token_and_security_headers() -> None:
+    """ORIGIN_VERIFY_TOKEN blocks direct bypass requests and attaches security headers."""
+    guarded_app = create_app(
+        limiter_instance=Limiter(key_func=get_remote_address),
+        origin_verify_token="cloudfront-secret-token-123",
+    )
+    with TestClient(guarded_app) as guarded_client:
+        denied = guarded_client.get("/api/health")
+        assert denied.status_code == 403
+
+        wrong = guarded_client.post(
+            "/api/predict",
+            json={"headline": "NASA launches Mars orbiter"},
+            headers={"x-origin-verify": "wrong-token"},
+        )
+        assert wrong.status_code == 403
+
+        allowed = guarded_client.get(
+            "/api/health",
+            headers={"x-origin-verify": "cloudfront-secret-token-123"},
+        )
+        assert allowed.status_code == 200
+        assert allowed.headers.get("X-Content-Type-Options") == "nosniff"
+        assert allowed.headers.get("X-Frame-Options") == "DENY"
+        assert allowed.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+
+
+def test_lambda_handler_function_url_v2_roundtrip() -> None:
+    """Mangum Lambda handler serves Function URL payload format 2.0 events cleanly."""
+    from app.lambda_handler import handler
+
+    health_event = {
+        "version": "2.0",
+        "routeKey": "$default",
+        "rawPath": "/api/health",
+        "rawQueryString": "",
+        "headers": {"host": "example.lambda-url.ap-southeast-2.on.aws"},
+        "requestContext": {
+            "accountId": "anonymous",
+            "apiId": "example",
+            "domainName": "example.lambda-url.ap-southeast-2.on.aws",
+            "domainPrefix": "example",
+            "http": {
+                "method": "GET",
+                "path": "/api/health",
+                "protocol": "HTTP/1.1",
+                "sourceIp": "203.0.113.9",
+                "userAgent": "pytest",
+            },
+            "requestId": "req-health-1",
+            "routeKey": "$default",
+            "stage": "$default",
+            "time": "08/Dec/2026:03:00:00 +0000",
+            "timeEpoch": 1796698800000,
+        },
+        "isBase64Encoded": False,
+    }
+    health_resp = handler(health_event, None)
+    assert health_resp["statusCode"] == 200
+    health_body = json.loads(health_resp["body"])
+    assert health_body["model_loaded"] is True
+
+    predict_event = {
+        **health_event,
+        "rawPath": "/api/predict",
+        "headers": {
+            "host": "example.lambda-url.ap-southeast-2.on.aws",
+            "content-type": "application/json",
+            "x-forwarded-for": "203.0.113.10",
+        },
+        "requestContext": {
+            **health_event["requestContext"],
+            "http": {
+                **health_event["requestContext"]["http"],
+                "method": "POST",
+                "path": "/api/predict",
+            },
+            "requestId": "req-predict-1",
+        },
+        "body": json.dumps({"headline": "NASA launches Mars rover with quantum sensor"}),
+    }
+    predict_resp = handler(predict_event, None)
+    assert predict_resp["statusCode"] == 200
+    assert json.loads(predict_resp["body"])["predicted_category"] == "Sci/Tech"

@@ -1,0 +1,9 @@
+aws_region             = "ap-southeast-2"
+project_name           = "ag-news-classifier"
+environment            = "prod"
+lambda_memory_mb       = 1024
+lambda_timeout_seconds = 30
+predict_rate_limit     = "30/minute"
+log_retention_days     = 7
+budget_limit_usd       = "1.00"
+budget_alert_emails    = []

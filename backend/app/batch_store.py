@@ -85,6 +85,65 @@ class BatchStore(Protocol):
         """Return queue depth and state counts for observability."""
 
 
+def execute_batch_predictions(
+    job_id: str,
+    headlines: Sequence[str],
+    model_service: Any,
+) -> tuple[dict[str, int], dict[str, Any], list[dict[str, Any]]]:
+    """Run batch inference with model_service and build category summary plus result payload."""
+    results = model_service.predict_batch(headlines)
+    ordered_labels = list(
+        getattr(model_service, "classes", [])
+        or ("World", "Sports", "Business", "Sci/Tech")
+    )
+    category_counts: dict[str, int] = {label: 0 for label in ordered_labels}
+    for item in results:
+        category = item["predicted_category"]
+        category_counts[category] = category_counts.get(category, 0) + 1
+
+    now = utc_now_iso()
+    batch_output = {
+        "job_id": job_id,
+        "model_version": str(
+            getattr(model_service, "model_version", None) or "unknown"
+        ),
+        "category_counts": category_counts,
+        "results": results,
+        "completed_at": now,
+    }
+    return category_counts, batch_output, results
+
+
+def _build_job_status_payload(
+    job_record: dict[str, Any],
+    completed_payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Hydrate unified BatchJobStatusResponse payload from persisted metadata and results."""
+    results: list[dict[str, Any]] = []
+    category_counts = dict(job_record.get("category_counts", {}))
+    processed_count = int(job_record.get("processed_count", 0))
+
+    if completed_payload is not None and job_record.get("status") == "completed":
+        results = list(completed_payload.get("results", []))
+        if not category_counts and completed_payload.get("category_counts"):
+            category_counts = dict(completed_payload["category_counts"])
+        if not processed_count and results:
+            processed_count = len(results)
+
+    return {
+        "job_id": job_record["job_id"],
+        "status": job_record["status"],
+        "total_headlines": int(job_record["total_headlines"]),
+        "processed_count": processed_count,
+        "attempts": int(job_record.get("attempts", 0)),
+        "created_at": job_record["created_at"],
+        "updated_at": job_record["updated_at"],
+        "error": job_record.get("error"),
+        "category_counts": category_counts,
+        "results": results,
+    }
+
+
 class LocalBatchStore:
     """Atomic file-backed batch queue and status store for local/Docker/pytest execution."""
 
@@ -188,32 +247,11 @@ class LocalBatchStore:
             return None
 
         job_record = json.loads(job_path.read_text(encoding="utf-8"))
-        results: list[dict[str, Any]] = []
+        completed_payload: dict[str, Any] | None = None
         completed_path = self.completed_dir / f"{job_id}.json"
         if job_record.get("status") == "completed" and completed_path.is_file():
             completed_payload = json.loads(completed_path.read_text(encoding="utf-8"))
-            results = list(completed_payload.get("results", []))
-            if not job_record.get("category_counts") and completed_payload.get(
-                "category_counts"
-            ):
-                job_record["category_counts"] = dict(
-                    completed_payload["category_counts"]
-                )
-            if not job_record.get("processed_count") and results:
-                job_record["processed_count"] = len(results)
-
-        return {
-            "job_id": job_record["job_id"],
-            "status": job_record["status"],
-            "total_headlines": int(job_record["total_headlines"]),
-            "processed_count": int(job_record.get("processed_count", 0)),
-            "attempts": int(job_record.get("attempts", 0)),
-            "created_at": job_record["created_at"],
-            "updated_at": job_record["updated_at"],
-            "error": job_record.get("error"),
-            "category_counts": dict(job_record.get("category_counts", {})),
-            "results": results,
-        }
+        return _build_job_status_payload(job_record, completed_payload)
 
     def queue_stats(self) -> dict[str, Any]:
         """Return counts across local queue directories."""
@@ -325,26 +363,10 @@ class LocalBatchStore:
         atomic_write_json(job_path, job_record)
 
         try:
-            results = model_service.predict_batch(headlines)
-            ordered_labels = list(
-                getattr(model_service, "classes", [])
-                or ("World", "Sports", "Business", "Sci/Tech")
+            category_counts, batch_output, results = execute_batch_predictions(
+                job_id, headlines, model_service
             )
-            category_counts: dict[str, int] = {label: 0 for label in ordered_labels}
-            for item in results:
-                category = item["predicted_category"]
-                category_counts[category] = category_counts.get(category, 0) + 1
-
-            now = utc_now_iso()
-            batch_output = {
-                "job_id": job_id,
-                "model_version": str(
-                    getattr(model_service, "model_version", None) or "unknown"
-                ),
-                "category_counts": category_counts,
-                "results": results,
-                "completed_at": now,
-            }
+            now = batch_output["completed_at"]
             atomic_write_json(completed_path, batch_output)
             job_record.update(
                 {
@@ -463,41 +485,32 @@ class EmbeddedBatchWorker:
             self._wake_event.clear()
 
 
-class AwsBatchStore:
-    """AWS SQS + S3 backed batch job persistence and queueing store."""
+class _BaseS3JobStore:
+    """Shared S3 persistence helpers for AWS SQS+S3 and inline S3 serverless batch stores."""
 
-    backend_name = "aws"
+    backend_name: str = "s3"
 
     def __init__(
         self,
         *,
-        sqs_queue_url: str,
         s3_bucket: str,
-        sqs_client: Any = None,
         s3_client: Any = None,
         region_name: str | None = None,
     ) -> None:
-        if not sqs_queue_url or not s3_bucket:
-            raise ValueError(
-                "Both sqs_queue_url and s3_bucket are required for AWS batch backend."
-            )
-        self.sqs_queue_url = sqs_queue_url
+        if not s3_bucket:
+            raise ValueError("s3_bucket is required for S3-backed batch stores.")
         self.s3_bucket = s3_bucket
+        self._s3 = s3_client if s3_client is not None else self._build_client("s3", region_name)
 
-        if sqs_client is None or s3_client is None:
-            import boto3
+    @staticmethod
+    def _build_client(service_name: str, region_name: str | None) -> Any:
+        import boto3
 
-            resolved_region = region_name or os.getenv("AWS_REGION") or os.getenv(
-                "AWS_DEFAULT_REGION"
-            )
-            client_kwargs = {"region_name": resolved_region} if resolved_region else {}
-            if sqs_client is None:
-                sqs_client = boto3.client("sqs", **client_kwargs)
-            if s3_client is None:
-                s3_client = boto3.client("s3", **client_kwargs)
-
-        self._sqs = sqs_client
-        self._s3 = s3_client
+        resolved_region = region_name or os.getenv("AWS_REGION") or os.getenv(
+            "AWS_DEFAULT_REGION"
+        )
+        client_kwargs = {"region_name": resolved_region} if resolved_region else {}
+        return boto3.client(service_name, **client_kwargs)
 
     @staticmethod
     def _job_key(job_id: str) -> str:
@@ -527,24 +540,175 @@ class AwsBatchStore:
             ContentType="application/json",
         )
 
+    def _get_existing_replay(self, job_id: str | None) -> dict[str, Any] | None:
+        if job_id is None:
+            return None
+        if not JOB_ID_PATTERN.fullmatch(job_id):
+            raise ValueError("Invalid job_id format.")
+        existing = self._get_s3_json(self._job_key(job_id))
+        if existing is None:
+            return None
+        return {
+            "job_id": existing["job_id"],
+            "status": existing["status"],
+            "total_headlines": int(existing["total_headlines"]),
+            "created_at": existing["created_at"],
+            "idempotent_replay": True,
+        }
+
+    def get_job(self, job_id: str) -> dict[str, Any] | None:
+        """Fetch job status and results from S3, returning None if unknown."""
+        if not JOB_ID_PATTERN.fullmatch(job_id):
+            return None
+
+        job_record = self._get_s3_json(self._job_key(job_id))
+        if job_record is None:
+            return None
+
+        completed_payload: dict[str, Any] | None = None
+        if job_record.get("status") == "completed":
+            completed_payload = self._get_s3_json(self._results_key(job_id))
+        return _build_job_status_payload(job_record, completed_payload)
+
+
+class S3BatchStore(_BaseS3JobStore):
+    """Serverless S3-backed batch store executing predictions inline with durable S3 state."""
+
+    backend_name = "s3"
+
+    def submit_job(
+        self,
+        headlines: Sequence[str],
+        job_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist queued job metadata in S3 (honoring idempotent replay)."""
+        replay = self._get_existing_replay(job_id)
+        if replay is not None:
+            return replay
+
+        resolved_job_id = job_id or f"job-{uuid.uuid4().hex[:16]}"
+        headline_list = list(headlines)
+        now = utc_now_iso()
+        job_record: dict[str, Any] = {
+            "job_id": resolved_job_id,
+            "status": "queued",
+            "total_headlines": len(headline_list),
+            "processed_count": 0,
+            "attempts": 0,
+            "created_at": now,
+            "updated_at": now,
+            "error": None,
+            "category_counts": {},
+        }
+        self._put_s3_json(self._job_key(resolved_job_id), job_record)
+        return {
+            "job_id": resolved_job_id,
+            "status": "queued",
+            "total_headlines": len(headline_list),
+            "created_at": now,
+            "idempotent_replay": False,
+        }
+
+    def submit_and_process_job(
+        self,
+        headlines: Sequence[str],
+        model_service: Any,
+        job_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Execute batch predictions inline and persist both results and status in S3."""
+        replay = self._get_existing_replay(job_id)
+        if replay is not None:
+            return replay
+
+        resolved_job_id = job_id or f"job-{uuid.uuid4().hex[:16]}"
+        headline_list = list(headlines)
+        created_at = utc_now_iso()
+
+        try:
+            category_counts, batch_output, results = execute_batch_predictions(
+                resolved_job_id, headline_list, model_service
+            )
+            completed_at = batch_output["completed_at"]
+            self._put_s3_json(self._results_key(resolved_job_id), batch_output)
+            final_status = "completed"
+            job_record: dict[str, Any] = {
+                "job_id": resolved_job_id,
+                "status": final_status,
+                "total_headlines": len(headline_list),
+                "processed_count": len(results),
+                "attempts": 1,
+                "created_at": created_at,
+                "updated_at": completed_at,
+                "error": None,
+                "category_counts": category_counts,
+            }
+        except Exception as exc:
+            final_status = "failed"
+            job_record = {
+                "job_id": resolved_job_id,
+                "status": final_status,
+                "total_headlines": len(headline_list),
+                "processed_count": 0,
+                "attempts": 1,
+                "created_at": created_at,
+                "updated_at": utc_now_iso(),
+                "error": f"{type(exc).__name__}: {exc}",
+                "category_counts": {},
+            }
+
+        self._put_s3_json(self._job_key(resolved_job_id), job_record)
+        return {
+            "job_id": resolved_job_id,
+            "status": final_status,
+            "total_headlines": len(headline_list),
+            "created_at": created_at,
+            "idempotent_replay": False,
+        }
+
+    def queue_stats(self) -> dict[str, Any]:
+        """Return lightweight queue telemetry for S3 inline serverless execution."""
+        return {
+            "backend": self.backend_name,
+            "pending": 0,
+            "processing": 0,
+        }
+
+
+class AwsBatchStore(_BaseS3JobStore):
+    """AWS SQS + S3 backed batch job persistence and queueing store."""
+
+    backend_name = "aws"
+
+    def __init__(
+        self,
+        *,
+        sqs_queue_url: str,
+        s3_bucket: str,
+        sqs_client: Any = None,
+        s3_client: Any = None,
+        region_name: str | None = None,
+    ) -> None:
+        if not sqs_queue_url or not s3_bucket:
+            raise ValueError(
+                "Both sqs_queue_url and s3_bucket are required for AWS batch backend."
+            )
+        super().__init__(s3_bucket=s3_bucket, s3_client=s3_client, region_name=region_name)
+        self.sqs_queue_url = sqs_queue_url
+        self._sqs = (
+            sqs_client
+            if sqs_client is not None
+            else self._build_client("sqs", region_name)
+        )
+
     def submit_job(
         self,
         headlines: Sequence[str],
         job_id: str | None = None,
     ) -> dict[str, Any]:
         """Persist job record in S3 and enqueue payload to SQS, with idempotent replay."""
-        if job_id is not None:
-            if not JOB_ID_PATTERN.fullmatch(job_id):
-                raise ValueError("Invalid job_id format.")
-            existing = self._get_s3_json(self._job_key(job_id))
-            if existing is not None:
-                return {
-                    "job_id": existing["job_id"],
-                    "status": existing["status"],
-                    "total_headlines": int(existing["total_headlines"]),
-                    "created_at": existing["created_at"],
-                    "idempotent_replay": True,
-                }
+        replay = self._get_existing_replay(job_id)
+        if replay is not None:
+            return replay
 
         resolved_job_id = job_id or f"job-{uuid.uuid4().hex[:16]}"
         headline_list = list(headlines)
@@ -586,42 +750,6 @@ class AwsBatchStore:
             "idempotent_replay": False,
         }
 
-    def get_job(self, job_id: str) -> dict[str, Any] | None:
-        """Fetch job status and results from S3, returning None if unknown."""
-        if not JOB_ID_PATTERN.fullmatch(job_id):
-            return None
-
-        job_record = self._get_s3_json(self._job_key(job_id))
-        if job_record is None:
-            return None
-
-        results: list[dict[str, Any]] = []
-        if job_record.get("status") == "completed":
-            completed_payload = self._get_s3_json(self._results_key(job_id))
-            if completed_payload is not None:
-                results = list(completed_payload.get("results", []))
-                if not job_record.get("category_counts") and completed_payload.get(
-                    "category_counts"
-                ):
-                    job_record["category_counts"] = dict(
-                        completed_payload["category_counts"]
-                    )
-                if not job_record.get("processed_count") and results:
-                    job_record["processed_count"] = len(results)
-
-        return {
-            "job_id": job_record["job_id"],
-            "status": job_record["status"],
-            "total_headlines": int(job_record["total_headlines"]),
-            "processed_count": int(job_record.get("processed_count", 0)),
-            "attempts": int(job_record.get("attempts", 0)),
-            "created_at": job_record["created_at"],
-            "updated_at": job_record["updated_at"],
-            "error": job_record.get("error"),
-            "category_counts": dict(job_record.get("category_counts", {})),
-            "results": results,
-        }
-
     def queue_stats(self) -> dict[str, Any]:
         """Fetch approximate queue depth attributes from SQS."""
         try:
@@ -658,13 +786,13 @@ def create_batch_store(
     sqs_client: Any = None,
     s3_client: Any = None,
 ) -> BatchStore:
-    """Instantiate either LocalBatchStore or AwsBatchStore based on configuration."""
+    """Instantiate LocalBatchStore, S3BatchStore, or AwsBatchStore based on configuration."""
     mode = (
         backend
         if backend is not None
         else os.getenv("BATCH_BACKEND", "auto")
     ).strip().lower()
-    if mode not in {"auto", "local", "aws"}:
+    if mode not in {"auto", "local", "aws", "s3"}:
         raise ValueError(f"Unsupported BATCH_BACKEND: {mode!r}")
 
     resolved_sqs = (
@@ -684,6 +812,13 @@ def create_batch_store(
             sqs_queue_url=resolved_sqs,
             s3_bucket=resolved_bucket,
             sqs_client=sqs_client,
+            s3_client=s3_client,
+        )
+
+    use_s3_inline = mode == "s3" or (mode == "auto" and bool(resolved_bucket))
+    if use_s3_inline:
+        return S3BatchStore(
+            s3_bucket=resolved_bucket,
             s3_client=s3_client,
         )
 
