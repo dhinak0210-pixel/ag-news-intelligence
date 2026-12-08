@@ -156,7 +156,7 @@ jobs:
         working-directory: infrastructure
         run: |
           set -euo pipefail
-          for stack in bootstrap/terraform-state environments/dev environments/prod; do
+          for stack in bootstrap/terraform-state environments/dev environments/prod serverless; do
             echo "=== Validating ${stack} ==="
             terraform -chdir="${stack}" init -backend=false -input=false -no-color
             terraform -chdir="${stack}" validate -no-color
@@ -241,6 +241,7 @@ jobs:
           load: true
           tags: ag-news-intelligence:ci
           cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Run Trivy Docker image scan (CRITICAL/HIGH)
         uses: aquasecurity/trivy-action@v0.36.0
